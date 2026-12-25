@@ -18,6 +18,8 @@ import { createRunlogPanel, statusTag } from "./panels/runlog.js";
 import { createDrawer } from "./panels/findings.js";
 import { createAsk } from "./panels/ask.js";
 import { createToolsDialog } from "./tools_dialog.js";
+import { initTheme } from "./theme.js";
+import { createGuides } from "./guides.js";
 
 const TABS = [
   ["part", "1 Part"], ["features", "2 Features"], ["operations", "3 Operations"],
@@ -26,12 +28,17 @@ const TABS = [
 const POLL_MS = 700;
 const $ = (id) => document.getElementById(id);
 
+initTheme($("theme-toggle"));
+
 const actions = {};
 const ctx = { actions };
 let panels = null;
 
 const viewerUI = createViewerUI($("viewer"), { toolByNumber, onLine: (line) => panels.gcode.follow(line) });
 ctx.viewerUI = viewerUI;
+document.addEventListener("haascam:theme", () => {
+  if (viewerUI.viewer?.ok) viewerUI.viewer.retheme();
+});
 
 panels = {
   part: createPartPanel(ctx),
@@ -50,6 +57,7 @@ const toolsDialog = createToolsDialog($("tools-dialog"), {
     if (state.jobId) refresh(); // the server flags tools-changed on jobs planned with the old library
   },
 });
+const guides = createGuides($("guides"), { button: $("open-guides"), getJob: () => state.job });
 
 // ---------------- tabs ----------------
 
@@ -172,6 +180,7 @@ function render() {
   $("empty").hidden = open;
   $("workspace").hidden = !open;
   renderTopbar();
+  guides.update();
   if (!open) {
     empty.update();
     return;
@@ -290,7 +299,7 @@ async function syncAssets(id) {
     }
     if (job.part) {
       const s = job.settings;
-      const key = JSON.stringify([id, job.part.size, job.part.stock, s.up_axis, s.rotate_z, s.margin_xy, s.top_allowance, s.fixture_height, s.spoilboard_thickness]);
+      const key = JSON.stringify([id, job.part.size, job.part.stock, s.up_axis, s.rotate_z, s.margin_xy, s.top_allowance, s.fixture_height, s.spoilboard_thickness, s.workholding, s.grip_depth]);
       if (key !== meshKey) {
         meshKey = key;
         const mesh = await api.mesh(id);
@@ -428,6 +437,7 @@ Object.assign(actions, {
   calibrateTool(id) {
     toolsDialog.open(id, { calibrate: true });
   },
+  openGuide: (tab) => guides.open(tab),
   showProgram(key) {
     set({ program: key, codeLine: null });
   },

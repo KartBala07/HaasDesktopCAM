@@ -1,9 +1,21 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light dark">
+  <meta name="color-scheme" content="dark">
+  <script>
+    (function () {
+      var theme = "dark";
+      try {
+        var saved = localStorage.getItem("haascam.theme");
+        if (saved === "light" || saved === "dark") theme = saved;
+      } catch (err) {}
+      document.documentElement.dataset.theme = theme;
+      var meta = document.querySelector('meta[name="color-scheme"]');
+      if (meta) meta.setAttribute("content", theme);
+    })();
+  </script>
   <title>Notices - Haas Desktop Mill CAM</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="./static/css/app.css">

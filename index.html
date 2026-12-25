@@ -1,13 +1,27 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light dark">
+  <meta name="color-scheme" content="dark">
+  <script>
+    (function () {
+      var theme = "dark";
+      try {
+        var saved = localStorage.getItem("haascam.theme");
+        if (saved === "light" || saved === "dark") theme = saved;
+      } catch (err) {}
+      document.documentElement.dataset.theme = theme;
+      var meta = document.querySelector('meta[name="color-scheme"]');
+      if (meta) meta.setAttribute("content", theme);
+    })();
+  </script>
   <title>Haas Desktop Mill CAM</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="./static/css/app.css">
   <link rel="stylesheet" href="./static/css/panels.css">
+  <link rel="stylesheet" href="./static/css/guides.css">
+  <link rel="stylesheet" href="./static/css/advisor.css">
   <link rel="stylesheet" href="pages.css">
   <script src="bridge.js"></script>
   <script type="importmap">
@@ -35,26 +49,34 @@
         <label class="job-switch"><span class="sr-only">Job</span><select id="job-select"></select></label>
         <button type="button" id="new-part">New part</button>
         <button type="button" id="open-tools">Tool library</button>
+        <button type="button" id="open-guides" aria-expanded="false" aria-controls="guides">Guides</button>
+        <button type="button" id="theme-toggle"></button>
       </div>
     </header>
-    <p class="web-notice"><span>Web version: runs in this browser, files are not uploaded. Rules only, no AI. Dry run every program before cutting.</span> <a href="notices.html">Notices</a></p>
+    <p class="web-notice"><span>Web version: runs in this browser, files are not uploaded. Rules only, no AI. Dry run every program before cutting. Independent tool. Not affiliated with or endorsed by Haas Automation, Inc.</span> <a href="notices.html">Notices</a></p>
 
-    <main id="empty" class="empty" hidden></main>
+    <div class="shell">
+      <main id="empty" class="empty" hidden>
+        <p class="site-footer">Independent tool. Not affiliated with or endorsed by Haas Automation, Inc.</p>
+      </main>
 
-    <main id="workspace" class="workspace" hidden>
-      <section id="viewer" class="viewer" aria-label="3D view"></section>
-      <section class="work" aria-label="Work panel">
-        <div id="tabs" class="tabs" role="tablist" aria-label="Steps"></div>
-        <div id="banner" class="banner" role="alert" hidden></div>
-        <div id="progress" class="progress" aria-live="polite" hidden></div>
-        <div class="work-body">
-          <div id="panel" class="panel" role="tabpanel" tabindex="-1"></div>
-          <div id="findings" class="drawer" hidden></div>
-        </div>
-        <div id="ask"></div>
-        <div id="status-strip" class="status-strip"></div>
-      </section>
-    </main>
+      <main id="workspace" class="workspace" hidden>
+        <section id="viewer" class="viewer" aria-label="3D view"></section>
+        <section class="work" aria-label="Work panel">
+          <div id="tabs" class="tabs" role="tablist" aria-label="Steps"></div>
+          <div id="banner" class="banner" role="alert" hidden></div>
+          <div id="progress" class="progress" aria-live="polite" hidden></div>
+          <div class="work-body">
+            <div id="panel" class="panel" role="tabpanel" tabindex="-1"></div>
+            <div id="findings" class="drawer" hidden></div>
+          </div>
+          <div id="ask"></div>
+          <div id="status-strip" class="status-strip"></div>
+        </section>
+      </main>
+
+      <aside id="guides" class="guides" aria-label="Guides" hidden></aside>
+    </div>
     <noscript><p>This tool needs JavaScript.</p></noscript>
   </div>
   <dialog id="tools-dialog" class="tools-dialog" aria-labelledby="tools-title"></dialog>

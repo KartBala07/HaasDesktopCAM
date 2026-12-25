@@ -1,11 +1,24 @@
-// Tab 1: size against the machine, preflight findings, job settings, generate.
+// Tab 1: detected part, orientation advisor, minimum stock, preflight, settings, generate.
 
 import { h, clear, fix, mm, isNum, tierBadge, state as stateTag, MATERIALS } from "../dom.js";
 import { state, isRunning, settingsDirty, opsDirty, toolById } from "../store.js";
 import { findingItem, bySeverity } from "./findings.js";
 import { api } from "../api.js";
+import { createAdvisor } from "./advisor.js";
+import { stockCard } from "../stock.js";
 
 const NOSE_TO_TABLE = 3.2; // Haas Desktop Mill, spindle nose to table maximum (DESIGN.md section 6)
+
+// DESIGN.md section 10: fallback when /api/health has not loaded yet
+const WH_FALLBACK = {
+  board: { margin_xy: 0.35, fixture_height: 0.5, tabs: 4 },
+  vise: { margin_xy: 0.1, fixture_height: 1.0, tabs: 0 },
+};
+const whDefaults = (mode) => state.health?.workholding_defaults?.[mode] || WH_FALLBACK[mode] || {};
+const FIXTURE_HINTS = {
+  vise: "Vise bed plus parallels. Measure yours: a low vise leaves more room for tools.",
+  board: "Includes the spoilboard thickness.",
+};
 
 const GROUPS = [
   ["Material and orientation", [
@@ -14,10 +27,12 @@ const GROUPS = [
     { key: "rotate_z", label: "Rotate on the table", options: [[0, "0 deg"], [90, "90 deg"]], number: true },
   ]],
   ["Stock and fixture", [
+    { key: "workholding", label: "Held in", options: [["vise", "Vise"], ["board", "Sacrificial board"]] },
     { key: "margin_xy", label: "Stock margin per side", unit: "in", min: 0, max: 3 },
     { key: "top_allowance", label: "Top allowance", unit: "in", min: 0, max: 1 },
-    { key: "fixture_height", label: "Fixture height", unit: "in", min: 0, above: true, max: 3, hint: "Table to stock bottom. Includes the spoilboard, so it cannot be less than the spoilboard thickness." },
+    { key: "fixture_height", label: "Table to stock underside", unit: "in", min: 0, above: true, max: 3, hint: FIXTURE_HINTS.vise },
     { key: "spoilboard_thickness", label: "Spoilboard thickness", unit: "in", min: 0, above: true, max: 2 },
+    { key: "grip_depth", label: "Grip depth below jaw tops", unit: "in", min: 0, above: true, max: 1, hint: "Vise only: how much stock is clamped below the jaw tops. The jaws are assumed to be beside the stock." },
   ]],
   ["Planes and tabs", [
     { key: "clearance_z", label: "Clearance plane", unit: "in", min: 0, above: true, max: 2, hint: "Rapid height above stock top. Must be higher than the retract plane." },
@@ -39,13 +54,28 @@ const ADVANCED = [
 
 const FIELDS = [...GROUPS.flatMap(([, f]) => f), ...ADVANCED];
 
+/** Which fields make sense for the chosen workholding. Hidden fields never block anything. */
+function isVisible(spec, v) {
+  if (spec.key === "grip_depth") return v.workholding === "vise";
+  if (["spoilboard_thickness", "tabs", "tab_width", "tab_height"].includes(spec.key)) return v.workholding !== "vise";
+  return true;
+}
+
+const FEATURE_KINDS = [
+  ["hole", "holes", "hole"], ["pocket", "pockets", "pocket"], ["step", "steps", "step"],
+  ["contour", "contours", "contour"], ["chamfer", "chamfers", "chamfer"],
+  ["surface", "surfaces", "surface"], ["unreachable", "unreachable", "unreachable"],
+];
+
 export function createPartPanel(ctx) {
   const summary = h("div");
   const extra = h("div");
   const form = h("form", { class: "settings", novalidate: true, onsubmit: (e) => { e.preventDefault(); reanalyze(); } });
-  const suggestions = h("div", { class: "suggestions" });
+  const stockSlot = h("div");
   const inputs = new Map();
   const errorSlots = new Map();
+  const hintSlots = new Map();
+  const advisor = createAdvisor(ctx, { use: (o) => use(o) });
 
   const discard = h("button", { type: "button", onclick: () => { state.settingsDraft = {}; ctx.actions.render(); } }, "Discard changes");
   const reButton = h("button", { type: "button", class: "primary", onclick: () => reanalyze() }, "Re-analyze");
@@ -57,11 +87,18 @@ export function createPartPanel(ctx) {
 
   let signature = "";
   let builtFor = null;
+  let stockKey = null;
+  let stockPlan = null;
+  let stockError = null;
+  let stockPending = false;
+  let stockSeq = 0;
+  let stockRendered = null;
 
   function field(spec) {
     const id = `set-${spec.key}`;
     const error = h("p", { class: "field-error", id: `${id}-error`, hidden: true });
     const hint = spec.hint ? h("p", { class: "hint", id: `${id}-hint` }, spec.hint) : null;
+    if (hint) hintSlots.set(spec.key, hint);
     const described = `${spec.hint ? `${id}-hint ` : ""}${id}-error`;
     let input;
     if (spec.options) {
@@ -81,10 +118,9 @@ export function createPartPanel(ctx) {
 
   form.append(
     h("h2", null, "Setup"),
-    ...GROUPS.map(([title, fields], i) => h("fieldset", null,
+    ...GROUPS.map(([title, fields]) => h("fieldset", null,
       h("legend", null, title),
-      h("div", { class: "field-grid" }, fields.map(field)),
-      i === 0 ? [h("button", { type: "button", class: "suggest", onclick: suggest }, "Suggest orientation"), suggestions] : null)),
+      h("div", { class: "field-grid" }, fields.map(field)))),
     h("details", { class: "advanced" }, h("summary", null, "Advanced"), h("div", { class: "field-grid" }, ADVANCED.map(field))),
   );
 
@@ -95,16 +131,25 @@ export function createPartPanel(ctx) {
     else value = input.value.trim() === "" || !Number.isFinite(Number(input.value)) ? input.value : Number(input.value);
     if (value === state.job.settings[spec.key]) delete state.settingsDraft[spec.key];
     else state.settingsDraft[spec.key] = value;
+    if (spec.key === "workholding") {
+      // switching workholding brings in that mode's defaults (DESIGN.md section 10)
+      for (const [k, dv] of Object.entries(whDefaults(value))) {
+        if (dv === state.job.settings[k]) delete state.settingsDraft[k];
+        else state.settingsDraft[k] = dv;
+      }
+    }
     ctx.actions.render();
   }
 
   const values = () => ({ ...state.job.settings, ...state.settingsDraft });
+  const vHint = (applied, draft) => FIXTURE_HINTS[(draft.workholding ?? applied.workholding) === "vise" ? "vise" : "board"];
 
   function problems() {
     const v = values();
     const out = new Map();
     for (const spec of FIELDS) {
       if (spec.options || spec.check) continue;
+      if (!isVisible(spec, v)) continue;
       const x = v[spec.key];
       if (!isNum(x)) out.set(spec.key, "Enter a number.");
       else if (spec.integer && !Number.isInteger(x)) out.set(spec.key, "Enter a whole number.");
@@ -112,10 +157,11 @@ export function createPartPanel(ctx) {
       else if (x < spec.min) out.set(spec.key, `Must be at least ${spec.min}.`);
       else if (x > spec.max) out.set(spec.key, `Must be ${spec.max} or less.`);
     }
-    if (!out.has("fixture_height") && isNum(v.spoilboard_thickness) && v.fixture_height < v.spoilboard_thickness) {
+    // the spoilboard rule only applies to a sacrificial board
+    if (v.workholding === "board" && !out.has("fixture_height") && isNum(v.spoilboard_thickness) && v.fixture_height < v.spoilboard_thickness) {
       out.set("fixture_height", `Must be at least the spoilboard thickness (${v.spoilboard_thickness} in).`);
     }
-    if (!out.has("clearance_z") && isNum(v.retract_z) && v.clearance_z <= v.retract_z) {
+    if (isVisible({ key: "clearance_z" }, v) && !out.has("clearance_z") && isNum(v.retract_z) && v.clearance_z <= v.retract_z) {
       out.set("clearance_z", `Must be higher than the retract plane (${v.retract_z} in).`);
     }
     return out;
@@ -126,42 +172,46 @@ export function createPartPanel(ctx) {
     ctx.actions.applySettings(values());
   }
 
-  async function suggest() {
-    const id = state.jobId;
-    clear(suggestions).append(h("p", { class: "muted" }, "Checking orientations..."));
-    try {
-      const list = await api.orientations(id);
-      if (id !== state.jobId) return;
-      renderSuggestions(list || []);
-    } catch (err) {
-      if (id === state.jobId) clear(suggestions).append(h("p", { class: "field-error" }, err.message));
-    }
-  }
-
-  function renderSuggestions(list) {
-    clear(suggestions);
-    if (!list.length) return suggestions.append(h("p", { class: "muted" }, "No orientation suggestions."));
-    suggestions.append(
-      h("p", { class: "hint" }, "Best first. Choose one, then Re-analyze."),
-      h("table", null,
-        h("thead", null, h("tr", null, h("th", null, "Up"), h("th", null, "Rotate"), h("th", null, "Size (in)"), h("th", null, "Travel"), h("th", { class: "num" }, "Unreachable"), h("th", null, h("span", { class: "sr-only" }, "Use")))),
-        h("tbody", null, list.map((o) => h("tr", null,
-          h("td", { class: "mono" }, o.up_axis),
-          h("td", { class: "mono" }, `${o.rotate_z}`),
-          h("td", { class: "mono" }, o.size.map((n) => fix(n, 3)).join(" x ")),
-          h("td", null, o.fits ? stateTag("ok", "Fits") : stateTag("error", "Too big")),
-          h("td", { class: "num mono" }, o.unreachable_count),
-          h("td", null, h("button", { type: "button", onclick: () => use(o) }, "Use")))))));
-  }
-
   function use(o) {
     for (const key of ["up_axis", "rotate_z"]) {
-      inputs.get(key).value = String(o[key]);
-      edit(FIELDS.find((f) => f.key === key), inputs.get(key));
+      const input = inputs.get(key);
+      if (!input) continue;
+      input.value = String(o[key]);
+      edit(FIELDS.find((f) => f.key === key), input);
     }
   }
 
-  // ---------------- size and height ----------------
+  function holdOnBoard() {
+    const mode = "board";
+    if (state.job.settings.workholding === mode) delete state.settingsDraft.workholding;
+    else state.settingsDraft.workholding = mode;
+    for (const [k, dv] of Object.entries(whDefaults(mode))) {
+      if (dv === state.job.settings[k]) delete state.settingsDraft[k];
+      else state.settingsDraft[k] = dv;
+    }
+    ctx.actions.render();
+  }
+
+  // ---------------- detected part ----------------
+
+  function featureCounts(part) {
+    const counts = new Map(FEATURE_KINDS.map(([k]) => [k, 0]));
+    for (const f of part.features) counts.set(f.kind, (counts.get(f.kind) || 0) + 1);
+    const present = FEATURE_KINDS.filter(([k]) => counts.get(k) > 0);
+    if (!present.length) return h("p", { class: "muted" }, "No features detected.");
+    return h("div", { class: "feature-counts" }, present.map(([kind, plural, one]) => {
+      const n = counts.get(kind);
+      const label = n === 1 ? one : plural;
+      return h("button", {
+        type: "button",
+        class: `feature-count kind-${kind}`,
+        title: `Show ${plural} in the Features tab`,
+        onclick: () => ctx.actions.setTab("features"),
+      },
+        h("span", { class: "n" }, String(n)),
+        h("span", { class: "k" }, label));
+    }));
+  }
 
   function sizeBars(part) {
     const limits = state.health?.limits || { x: 6, y: 10, z: 3 };
@@ -229,12 +279,32 @@ export function createPartPanel(ctx) {
     const part = job.part;
     if (!part) return;
     const findings = [...part.findings].sort(bySeverity);
+    const headroom = (job.findings || []).find((f) => f.code === "vise-headroom");
+    const headroomNote = headroom
+      ? h("div", { class: "headroom-callout", role: "note" },
+        h("p", null, headroom.message),
+        h("button", { type: "button", onclick: holdOnBoard }, "Hold on the sacrificial board instead"),
+        state.settingsDraft.workholding === "board"
+          ? h("p", { class: "hint" }, "Press Re-analyze to apply.")
+          : null)
+      : null;
     summary.append(
       h("section", null,
-        h("h2", null, "Size against the machine"),
+        h("h2", null, "Detected part"),
+        h("div", { class: "part-size-big" },
+          h("span", { class: "size-in" }, `${fix(part.size[0], 3)} x ${fix(part.size[1], 3)} x ${fix(part.size[2], 3)} in`),
+          h("span", { class: "size-mm" }, `${mm(part.size[0])} x ${mm(part.size[1])} x ${mm(part.size[2])} mm`)),
+        featureCounts(part),
         sizeBars(part),
         heightStack(job),
         h("p", { class: "hint" }, `The STEP file declares its units as ${part.source_units}. Values here are converted to inches.`)),
+      h("section", null,
+        h("h2", { id: "orientation-heading" }, "Best orientation"),
+        advisor.el),
+      h("section", null,
+        h("h2", null, "Minimum stock"),
+        headroomNote,
+        stockSlot),
       h("section", null,
         h("h2", null, "Preflight"),
         findings.length
@@ -265,6 +335,64 @@ export function createPartPanel(ctx) {
     );
   }
 
+  // ---------------- minimum stock ----------------
+
+  function stockKeyFor(job) {
+    const s = job.settings;
+    return JSON.stringify([state.jobId, job.part.size, s.workholding, s.margin_xy, s.top_allowance, s.grip_depth, s.fixture_height, s.up_axis]);
+  }
+
+  function syncStock(job) {
+    if (!job.part) {
+      stockKey = null;
+      stockRendered = null;
+      clear(stockSlot);
+      return;
+    }
+    const key = stockKeyFor(job);
+    if (key !== stockKey) {
+      stockKey = key;
+      stockPlan = null;
+      stockError = null;
+      stockPending = true;
+      stockRendered = null;
+      const seq = ++stockSeq;
+      const id = state.jobId;
+      api.stockPlan(id).then((plan) => {
+        if (seq !== stockSeq) return;
+        stockPending = false;
+        stockPlan = plan;
+        if (state.jobId === id && state.job?.part && stockKeyFor(state.job) === key) {
+          stockRendered = null;
+          renderStock(state.job);
+        }
+      }, (err) => {
+        if (seq !== stockSeq) return;
+        stockPending = false;
+        stockError = err.message;
+        if (state.jobId === id && state.job?.part && stockKeyFor(state.job) === key) {
+          stockRendered = null;
+          renderStock(state.job);
+        }
+      });
+    }
+    renderStock(job);
+  }
+
+  function renderStock(job) {
+    if (stockRendered === stockKey) return;
+    stockRendered = stockKey;
+    clear(stockSlot);
+    if (stockError) stockSlot.append(h("p", { class: "field-error" }, stockError));
+    else if (stockPlan) {
+      stockSlot.append(stockCard(stockPlan, {
+        up_axis: job.settings.up_axis,
+        fixture_height: job.settings.fixture_height,
+        showDiagram: false,
+      }));
+    } else if (stockPending) stockSlot.append(h("p", { class: "muted" }, "Working out the stock size..."));
+  }
+
   return {
     el,
     update() {
@@ -272,11 +400,16 @@ export function createPartPanel(ctx) {
       if (!job) return;
       if (builtFor !== state.jobId) {
         builtFor = state.jobId;
-        clear(suggestions);
         signature = "";
+        stockKey = null;
+        stockPlan = null;
+        stockError = null;
+        stockPending = false;
+        stockRendered = null;
+        stockSeq++;
       }
-      const next = JSON.stringify([state.jobId, job.part && [job.part.size, job.part.stock, job.part.findings, job.part.metadata, job.part.source_units],
-        job.review, job.settings, job.plan?.operations.map((o) => o.tool_id), job.tools?.map((t) => [t.id, t.stickout]), job.findings.filter((f) => f.code.startsWith("z-")),
+      const next = JSON.stringify([state.jobId, job.part && [job.part.size, job.part.stock, job.part.findings, job.part.metadata, job.part.source_units, job.part.features],
+        job.review, job.settings, job.plan?.operations.map((o) => o.tool_id), job.tools?.map((t) => [t.id, t.stickout]), job.findings.filter((f) => f.code.startsWith("z-") || f.code === "vise-headroom"), state.settingsDraft.workholding,
         (job.log || []).filter((t) => t.agent === "Geometry & Preflight").map((t) => [t.tier, t.status]),
         state.tools.map((t) => [t.id, t.stickout]), state.health?.limits]);
       if (next !== signature) {
@@ -286,10 +419,25 @@ export function createPartPanel(ctx) {
       empty.hidden = !!job.part;
       empty.textContent = job.status === "failed" ? "No part could be read from this file." : "Reading the part...";
 
+      const hint = hintSlots.get("fixture_height");
+      if (hint) hint.textContent = vHint(job.settings, state.settingsDraft);
+      if (job.part) {
+        syncStock(job);
+        advisor.update(job);
+      } else {
+        clear(stockSlot);
+        advisor.update(job);
+      }
+      const oHeading = summary.querySelector("#orientation-heading");
+      if (oHeading) oHeading.textContent = advisor.el.dataset.fit === "none" ? "Orientation options" : "Best orientation";
+
       const bad = problems();
       const running = isRunning();
+      const vNow = values();
       for (const spec of FIELDS) {
         const input = inputs.get(spec.key);
+        const shown = isVisible(spec, vNow);
+        input.closest(".field").hidden = !shown;
         // never overwrite a field the user has edited or is typing in
         if (!(spec.key in state.settingsDraft) && document.activeElement !== input) {
           if (spec.check) input.checked = !!job.settings[spec.key];
@@ -300,12 +448,13 @@ export function createPartPanel(ctx) {
           if (spec.check) input.checked = v;
           else if (document.activeElement !== input) input.value = String(v);
         }
-        input.disabled = running;
-        input.closest(".field").classList.toggle("changed", spec.key in state.settingsDraft);
+        input.disabled = running || !shown;
+        input.closest(".field").classList.toggle("changed", shown && spec.key in state.settingsDraft);
         const slot = errorSlots.get(spec.key);
-        slot.textContent = bad.get(spec.key) || "";
-        slot.hidden = !bad.has(spec.key);
-        input.setAttribute("aria-invalid", bad.has(spec.key) ? "true" : "false");
+        const error = shown ? bad.get(spec.key) : "";
+        slot.textContent = error || "";
+        slot.hidden = !error;
+        input.setAttribute("aria-invalid", error ? "true" : "false");
       }
 
       const dirty = settingsDirty();

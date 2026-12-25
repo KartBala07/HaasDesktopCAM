@@ -2,6 +2,7 @@
 
 import { h, clear, count, shortHash, tierBadge, state as stateTag } from "../dom.js";
 import { state, toolById } from "../store.js";
+import { term } from "../glossary.js";
 import { calibrateButton, uncalibratedTool } from "./findings.js";
 
 const storageKey = () => `haascam.setup.${state.jobId}.${shortHash(JSON.stringify([state.job?.programs?.combined.text, state.job?.setup]))}`;
@@ -31,8 +32,10 @@ function sheet(job, checks, onCheck, ctx) {
       h("div", { class: "setup-head" },
         h("h2", null, step.title),
         h("dl", { class: "slots mono" },
-          [["T", step.t], ["H", step.h], ["D", step.d]].map(([k, v]) => h("div", null, h("dt", null, k), h("dd", null, v)))),
-        tool ? h("p", { class: "muted" }, `${tool.name}: diameter ${tool.diameter} in, ${tool.flutes} flutes, stickout ${tool.stickout} in`) : null),
+          [["T", step.t], ["H", step.h], ["D", step.d]].map(([k, v]) => h("div", null,
+            h("dt", null, ctx && k === "H" ? term("tlo", "H") : k), h("dd", null, v)))),
+        tool ? h("p", { class: "muted" }, `${tool.name}: diameter ${tool.diameter} in, ${tool.flutes} flutes, `,
+          ctx ? term("stickout", "stickout") : "stickout", ` ${tool.stickout} in`) : null),
       step.warnings.length
         ? h("ul", { class: "setup-warnings" }, step.warnings.map((w) => h("li", null, stateTag("warning"), " ", w)))
         : null,
@@ -84,6 +87,12 @@ export function createSetupPanel(ctx) {
     say();
     const stale = job.findings.some((f) => f.severity === "error");
     el.append(
+      h("div", { class: "guide-callout setup-callout", role: "note" },
+        h("span", { class: "guide-callout-text" }, "Before cutting, work through the machine checklist: hold the stock, set G54, touch off every tool and prove the program out."),
+        h("button", { type: "button", class: "link", onclick: () => ctx.actions.openGuide?.("machine") }, "Open the machine checklist")),
+      h("p", { class: "hint setup-terms pad-x" }, "Terms: ",
+        term("tlo", "H offset"), ", ", term("touch_off", "touch off"), ", ", term("stickout"), ", ",
+        term("collet"), ", ", term("parallels"), ", ", term("m00", "M00"), "."),
       h("div", { class: "toolbar" },
         h("button", { type: "button", onclick: () => window.print() }, "Print sheet"),
         h("button", { type: "button", onclick: () => { saveChecks(key, new Set()); render(state.job); } }, "Clear checks"),
