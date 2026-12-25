@@ -16,9 +16,12 @@ def _finding(severity, code, message, feature_id=None) -> Finding:
     return Finding(severity=severity, code=code, message=message, source="preflight", feature_id=feature_id)
 
 
-def stack_height(height: float, settings: JobSettings, stickout: float) -> float:
-    """Spindle nose height above the table needed to rapid over the stock with this stickout."""
-    return settings.fixture_height + height + settings.top_allowance + settings.clearance_z + stickout
+def stack_height(stock_z: float, settings: JobSettings, stickout: float) -> float:
+    """Spindle nose height above the table needed to rapid over the stock with this stickout.
+
+    `stock_z` is the whole stock height including any stock under the part (DESIGN.md 10).
+    """
+    return settings.fixture_height + stock_z + settings.clearance_z + stickout
 
 
 def preflight(
@@ -65,24 +68,35 @@ def preflight(
             f"{settings.margin_xy:.3f} in) or turn the part 90 degrees, then check the toolpath travel.",
         ))
 
-    short = stack_height(size[2], settings, SHORT_STICKOUT)
-    typical = stack_height(size[2], settings, TYPICAL_STICKOUT)
+    vise = settings.workholding == "vise"
+    if vise:
+        findings.append(_finding(
+            "warning", "vise-height",
+            f"This job assumes the stock underside sits {settings.fixture_height:.3f} in above the "
+            "table (vise bed plus parallels). Measure yours and change \"Table to stock underside\" "
+            "on the Part tab if it differs: it decides whether every tool can clear the part.",
+        ))
+    short = stack_height(stock[2], settings, SHORT_STICKOUT)
+    typical = stack_height(stock[2], settings, TYPICAL_STICKOUT)
+    support = "vise" if vise else "fixture"
+    thinner = "Use a thinner vise setup, lay the part on another side, or make it shorter." if vise \
+        else "Use a thinner fixture, lay the part on another side, or make it shorter."
     parts = (
-        f"fixture {settings.fixture_height:.3f} + stock {stock[2]:.3f} + clearance {settings.clearance_z:.3f}"
+        f"{support} {settings.fixture_height:.3f} + stock {stock[2]:.3f} + clearance {settings.clearance_z:.3f}"
     )
     if short > SPINDLE_NOSE_MAX + 1e-6:
         findings.append(_finding(
             "error", "z-stack",
             f"Too tall: {parts} + a {SHORT_STICKOUT:.1f} in tool is {short:.3f} in, but the spindle nose "
-            f"is only {SPINDLE_NOSE_MAX:.1f} in above the table. Use a thinner fixture, lay the part on "
-            "another side, or make it shorter.",
+            f"is only {SPINDLE_NOSE_MAX:.1f} in above the table. {thinner}",
         ))
     elif typical > SPINDLE_NOSE_MAX + 1e-6:
         room = SPINDLE_NOSE_MAX - typical + TYPICAL_STICKOUT
+        thinner_short = "use a thinner vise setup" if vise else "use a thinner fixture"
         findings.append(_finding(
             "warning", "z-stack-tight",
             f"Little headroom: {parts} leaves {room:.3f} in for tool stickout. Set every tool no longer "
-            f"than {room:.3f} in out of the collet nut, or use a thinner fixture.",
+            f"than {room:.3f} in out of the collet nut, or {thinner_short}.",
         ))
 
     for feature, code, message in unreachable:

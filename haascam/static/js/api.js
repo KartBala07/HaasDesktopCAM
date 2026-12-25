@@ -81,6 +81,8 @@ export const api = {
   },
   patchSettings: (id, settings) => json("PATCH", `${job(id)}/settings`, settings),
   orientations: (id) => json("GET", `${job(id)}/orientations`),
+  stockPlan: (id) => json("GET", `${job(id)}/stock-plan`),
+  stockPlanFor: (size, settings) => json("POST", "/api/stock-plan", { size, settings }),
   mesh: (id) => json("GET", `${job(id)}/mesh`),
   generate: (id) => json("POST", `${job(id)}/generate`),
   putOperations: (id, operations) => json("PUT", `${job(id)}/operations`, operations),

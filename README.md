@@ -2,14 +2,19 @@
 
 Upload a `.step` or `.stp` part and get Haas-formatted G-code for a Haas Desktop Mill
 (3-axis, X 6 in, Y 10 in, Z 3 in, manual tool changes) cutting machinable wax, acetal, HDPE,
-acrylic or ABS.
+acrylic or ABS. Only STEP files are supported: STL and DXF are not accepted.
 
-It runs a preflight check, recognises features, plans operations, posts one combined program
-or one program per tool, checks the finished G-code text, and writes a tool setup and touch-off
-sheet and a printable report.
+It runs a preflight check, recognises features, ranks the ways the part can sit on the
+machine with an orientation advisor, plans operations for holding the stock in a **vise** or
+on a **sacrificial board**, posts one combined program or one program per tool, checks the
+finished G-code text, and writes a tool setup and touch-off sheet and a printable report. A
+Guides sidebar walks you through the website steps and the machine steps in order, with the
+job's own values (stock size, grip depth, tools, deepest cut) shown beside them. The app has
+dark and light themes.
 
-**This software can be wrong. A clean check does not make a program safe. Follow the first-run
-procedure below, with your instructor or shop lead if this is a shared machine.**
+**Independent tool, not affiliated with Haas Automation. This software can be wrong. A clean
+check does not make a program safe. Follow the first-run procedure below, with your instructor
+or shop lead if this is a shared machine.**
 
 ## Run
 
@@ -86,10 +91,30 @@ falls back to rules, never to Haiku. The log records what actually ran: `sonnet`
 `rules`. If a Sonnet request is declined, the API may serve it with a fallback model; the log
 shows the model name the API reported.
 
+## Workholding and stock size
+
+- **Vise**: the stock is clamped in the jaws on parallels. The program leaves the grip depth
+  plus 0.10 in of stock under the finished part: the grip stock that stays in the jaws, and a
+  0.10 in gap so the jaw tops stay at least 0.10 in below the finished part's bottom and out of
+  the cutter's path. After cutting, turn the part over and face off the grip stock as a second
+  setup. The app does not program that second setup.
+- **Sacrificial board**: the stock is fixed to a spoilboard and held by tabs. The program cuts
+  through the stock into the board and keeps clear of the board's underside.
+- The job's **Table to stock underside** is the distance from the table to the stock underside
+  (vise bed plus parallels, or the board thickness). The checks use it to see whether every
+  tool fits under the spindle and clears the jaw tops. If you take the stock out for a dry run,
+  put it back and check the grip and G54 again.
+- The **stock plan** shows the minimum stock size that works for the chosen workholding and the
+  current stock size, including the stock margin and facing allowance. The program assumes
+  exactly the current block. If your block is bigger, raise the stock margin and top allowance
+  until the numbers match it, then press Re-analyze.
+
 ## Limits enforced
 
-- Travel X 6.00, Y 10.00, Z 3.00 in. Z also has to fit the spindle-nose-to-table height (about
-  3.2 in) with the tool stickout and fixture, so a part near 3 in tall cannot be machined.
+- Travel X 6.00, Y 10.00, Z 3.00 in. There are only about 3.2 in between the table and the
+  spindle nose, so with the tool stickout and the fixture (vise plus parallels, or board) a
+  part near 3 in tall cannot be machined. A tall vise leaves less room for longer tools; the
+  orientation advisor and the checks tell you when that happens.
 - Spindle 1500 to 15000 RPM. Feed at most 140 in/min.
 - ER11 collet: shank at most 7 mm (0.276 in). One tool at a time, changed by hand. No coolant.
 - Errors block export and have no override. Warnings must be acknowledged.
@@ -124,14 +149,16 @@ door interlock or an alarm.
 
 ## Known limitations
 
-- 3-axis from +Z only, one setup. Undercuts and side holes are flagged, not machined.
+- 3-axis from +Z only, and the app programs one setup. Undercuts and side holes are flagged,
+  not machined.
 - No automatic second side, no tapping, no threads, no engraving.
 - With the default tools the outside outline can be cut on parts up to about 0.96 in thick
   (T19, the long-reach 1/4 in end mill). Thicker parts, and deep small holes, are listed as not
   machined.
 - Cutting values are conservative starting points, not proven on your machine.
-- The checker is a software simulation on a grid. It knows nothing about your vise, clamps,
-  tool holder position errors or a wrong touch-off.
+- The checker is a software simulation on a grid. It uses the vise jaw height and the
+  spoilboard limit from your job settings, but knows nothing about clamps, tool holder
+  position errors or a wrong touch-off.
 - After you edit operations, the AI audit is not re-run; earlier AI points then need your
   acknowledgement.
 - Jobs are kept until you delete their folders in `data/jobs/`.

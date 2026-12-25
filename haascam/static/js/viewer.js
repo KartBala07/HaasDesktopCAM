@@ -56,7 +56,7 @@ export class Viewer {
     this.viewName = "iso";
     new ResizeObserver(() => this.resize()).observe(host);
     this.readColors();
-    window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => this.retheme());
+    document.addEventListener("haascam:theme", () => this.retheme());
   }
 
   readColors() {
@@ -202,10 +202,36 @@ export class Viewer {
     const board = settings?.spoilboard_thickness ?? 0.25;
     const tableZ = -sz - fixture;
     const table = layer("table");
-    const boardGeo = new THREE.BoxGeometry(sx + 0.8, sy + 0.8, board);
-    boardGeo.translate(sx / 2, sy / 2, -sz - board / 2 - 0.001);
-    table.add(new THREE.Mesh(boardGeo, new THREE.MeshLambertMaterial({ color: c.board, transparent: true, opacity: 0.35, depthWrite: false })));
-    table.add(new THREE.LineSegments(new THREE.EdgesGeometry(boardGeo), new THREE.LineBasicMaterial({ color: c.table })));
+    const fixtureMaterial = new THREE.MeshLambertMaterial({ color: c.board, transparent: true, opacity: 0.35, depthWrite: false });
+    const fixtureEdge = new THREE.LineBasicMaterial({ color: c.table });
+    const addFixture = (geo) => {
+      table.add(new THREE.Mesh(geo, fixtureMaterial));
+      table.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo), fixtureEdge));
+    };
+    if (settings?.workholding === "vise") {
+      // Vise: two jaws on the front and back (Y) faces of the stock, tops at
+      // -stock z + grip depth, a bed between them under the stock, all down to the table.
+      const grip = settings.grip_depth ?? 0.2;
+      const jawTop = -sz + grip;
+      const jawThickness = 0.5;
+      const jawLength = Math.max(sx, 1.5);
+      const x0 = sx / 2 - jawLength / 2;
+      const jawBottom = tableZ;
+      const jawHeight = Math.max(0.02, jawTop - jawBottom);
+      for (const y of [-jawThickness, sy]) {
+        const jaw = new THREE.BoxGeometry(jawLength, jawThickness, jawHeight);
+        jaw.translate(x0 + jawLength / 2, y + jawThickness / 2, jawBottom + jawHeight / 2);
+        addFixture(jaw);
+      }
+      const bedHeight = Math.max(0.01, -sz - tableZ);
+      const bed = new THREE.BoxGeometry(jawLength, sy, bedHeight);
+      bed.translate(x0 + jawLength / 2, sy / 2, tableZ + bedHeight / 2);
+      addFixture(bed);
+    } else {
+      const boardGeo = new THREE.BoxGeometry(sx + 0.8, sy + 0.8, board);
+      boardGeo.translate(sx / 2, sy / 2, -sz - board / 2 - 0.001);
+      addFixture(boardGeo);
+    }
 
     const tx = limits?.x ?? 6;
     const ty = limits?.y ?? 10;

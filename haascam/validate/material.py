@@ -61,15 +61,23 @@ def _unreachable(part: PartModel, grid: Grid) -> np.ndarray:
     return mask_of(shapely.union_all(shapes).buffer(grid.cell), grid)
 
 
+def _cut_floor(part: PartModel, settings: JobSettings) -> float:
+    """Z the outline has to reach to count as cut: stock bottom, or the part bottom in a vise."""
+    if settings.workholding == "vise":
+        return -(settings.top_allowance + part.size[2])
+    return -part.stock[2]
+
+
 def leftover(
     heights: np.ndarray,
     surface: np.ndarray,
     silhouette: np.ndarray,
     part: PartModel,
     grid: Grid,
+    settings: JobSettings,
     findings: Findings,
 ) -> float:
-    target = np.maximum(_dilate(surface), -part.stock[2])
+    target = np.maximum(_dilate(surface), _cut_floor(part, settings))
     machinable = silhouette & ~_unreachable(part, grid)
     excess = np.where(machinable, heights - target, 0.0)
     worst = float(max(excess.max(), 0.0))
@@ -147,10 +155,12 @@ def tabs(
 ) -> str:
     """Is the part still held after the outline has been cut through?"""
     stock_x, stock_y, stock_z = part.stock
-    cut = heights <= -stock_z + TAB_MIN_THICKNESS
+    vise = settings.workholding == "vise"
+    cut = heights <= _cut_floor(part, settings) + TAB_MIN_THICKNESS
     severity = "error" if settings.tabs > 0 else "warning"
     cell = grid.cell
-    detail = "The outline is cut free of the stock, or the job has no outline."
+    detail = ("The outline is cut down to the part bottom, or the job has no outline." if vise
+              else "The outline is cut free of the stock, or the job has no outline.")
     has_outline = any(feature.kind == "contour" for feature in part.features)
     # the pieces of stock outside the part: what a tab can hold on to
     regions = _region_labels(~cut & ~silhouette)
@@ -191,13 +201,26 @@ def tabs(
             continue  # the part reaches the edge of the stock: there is no outline to cut
         if flags.mean() > 0.5:
             if has_outline:
-                findings.add(
-                    "outline-not-cut",
-                    f"The program cuts through around only {1 - flags.mean():.0%} of the part outline, so the "
-                    "part stays attached to the stock and has to be cut out separately.",
-                    severity="warning",
-                    key=float(polygon.area),
-                )
+                if vise:
+                    findings.add(
+                        "outline-not-cut",
+                        f"The program cuts down to the part bottom around only {1 - flags.mean():.0%} of "
+                        "the part outline, so the part is not cut down to its bottom all the way around. "
+                        "Cut the outline down to the part bottom.",
+                        severity="warning",
+                        key=float(polygon.area),
+                    )
+                else:
+                    findings.add(
+                        "outline-not-cut",
+                        f"The program cuts through around only {1 - flags.mean():.0%} of the part outline, so the "
+                        "part stays attached to the stock and has to be cut out separately.",
+                        severity="warning",
+                        key=float(polygon.area),
+                    )
+            continue
+        if vise:
+            detail = "The outline is cut down to the part bottom, so the part stays joined to the vise stock."
             continue
         # which piece of stock each uncut sample runs into
         near = np.where(outside, -1, regions[j, i])
@@ -265,11 +288,13 @@ def components(solid: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray, n
 
 
 def loose_slugs(
-    heights: np.ndarray, floor: np.ndarray, part: PartModel, grid: Grid, findings: Findings
+    heights: np.ndarray, floor: np.ndarray, part: PartModel, grid: Grid,
+    settings: JobSettings, findings: Findings,
 ) -> None:
     """Pieces of stock cut free that are neither the part nor joined to the surrounding frame."""
-    stock_z = part.stock[2]
-    solid = heights > -stock_z + TAB_MIN_THICKNESS
+    if settings.workholding == "vise":
+        return  # everything stays joined to the gripped stock below the part
+    solid = heights > _cut_floor(part, settings) + TAB_MIN_THICKNESS
     if solid.all():
         return
     row, start, end, labels = components(solid)

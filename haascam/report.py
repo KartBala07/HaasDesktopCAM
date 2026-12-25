@@ -116,8 +116,15 @@ def build_report(
 
     out.append("<h2>Part and stock</h2>")
     if part:
+        settings = state.settings
+        support = (
+            f"Vise, {settings.grip_depth:.3f} in of grip stock under the part"
+            if settings.workholding == "vise"
+            else f"Board, {settings.spoilboard_thickness:.3f} in spoilboard"
+        )
         out.append(_table(["Item", "Value"], [("", [k, v]) for k, v in [
             ("Part size", _size(part.size)), ("Stock to cut", _size(part.stock)),
+            ("Workholding", support),
             ("STEP units", part.source_units), ("Solids", part.solids),
             ("Volume (in^3)", part.volume), *part.metadata.items(),
         ]]))

@@ -411,8 +411,9 @@ def contour(ctx: Ctx, path: Path, tool: Tool, params: CuttingData):
 
     notes = []
     settings = ctx.settings
+    vise = settings.workholding == "vise"
     margin = settings.margin_xy
-    if margin <= 2 * r + WALL_ALLOWANCE + 1e-6:
+    if not vise and margin <= 2 * r + WALL_ALLOWANCE + 1e-6:
         notes.append(finding(
             "info", "contour-breaks-out",
             f"The stock margin ({margin:.3f} in) is not more than the {2 * r + WALL_ALLOWANCE:.3f} in "
@@ -422,7 +423,7 @@ def contour(ctx: Ctx, path: Path, tool: Tool, params: CuttingData):
     half = (settings.tab_width + 2 * r) / 2
     tab_height = min(settings.tab_height, 0.6 * ctx.height)
     tab_top = ctx.bottom + tab_height
-    count = settings.tabs
+    count = 0 if vise else settings.tabs
     if count:
         room = int(0.6 * loop.length / (2 * half))
         if room < 1:
@@ -448,9 +449,10 @@ def contour(ctx: Ctx, path: Path, tool: Tool, params: CuttingData):
                 f"to. Raise the stock margin to at least {needed:.3f} in, or turn tabs off and tape "
                 "the whole bottom face down."))
     else:
-        notes.append(finding("warning", "no-tabs",
-                             "Holding tabs are off: the part comes free on the last pass. Hold the "
-                             "bottom face down (double-sided tape) or turn tabs on."))
+        if not vise:
+            notes.append(finding("warning", "no-tabs",
+                                 "Holding tabs are off: the part comes free on the last pass. Hold the "
+                                 "bottom face down (double-sided tape) or turn tabs on."))
 
     step = params.stepdown
     if tabs:

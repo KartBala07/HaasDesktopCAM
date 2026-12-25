@@ -18,6 +18,8 @@ from .moves import Cycle, Path
 def check_depth(ctx: Ctx, tool: Tool, z_min: float) -> None:
     """Refuse a depth the tool, the spoilboard or the Z travel does not allow."""
     if z_min < ctx.z_limit - 1e-6:
+        if ctx.settings.workholding == "vise":
+            raise Refusal(f"Z{z_min:.3f} is below the vise jaw top Z{ctx.z_limit:.3f}")
         raise Refusal(f"Z{z_min:.3f} is below the spoilboard limit Z{ctx.z_limit:.3f}")
     if -z_min > tool.flute_length + 1e-6:
         raise TooShort(f"depth {-z_min:.3f} in is more than the {tool.flute_length:.3f} in flute "
@@ -50,10 +52,11 @@ def drill_target(ctx: Ctx, hole: Hole, tool: Tool) -> tuple[float, list]:
         if tip < limit - 1e-9:
             tip = limit
             if tip > exit_z - point + 1e-6:
+                below = "the jaw top" if ctx.settings.workholding == "vise" else "the spoilboard"
                 notes.append(finding(
                     "warning", "hole-may-not-break-through",
-                    "The spoilboard or a surface below limits the drill depth, so this through hole "
-                    "may keep a thin skin at the bottom. Check it and ream by hand if needed."))
+                    f"{below.capitalize()} or a surface below limits the drill depth, so this through "
+                    "hole may keep a thin skin at the bottom. Check it and ream by hand if needed."))
     elif hole.tip is not None:
         tip = max(hole.bottom - point, hole.tip)
     else:

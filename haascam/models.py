@@ -42,6 +42,8 @@ class JobSettings(BaseModel):
     model_config = ConfigDict(allow_inf_nan=False)
 
     material: Material = "acetal"
+    workholding: Literal["board", "vise"] = "board"
+    grip_depth: float = Field(0.2, gt=0, le=1)  # stock held below the jaw tops, vise only
     up_axis: Literal["+Z", "-Z", "+X", "-X", "+Y", "-Y"] = "+Z"  # model direction that points up
     rotate_z: Literal[0, 90] = 0
     margin_xy: float = Field(0.35, ge=0, le=3)  # stock beyond part on each side
@@ -62,7 +64,7 @@ class JobSettings(BaseModel):
     def _planes(self) -> JobSettings:
         if self.clearance_z <= self.retract_z:
             raise ValueError("clearance_z must be greater than retract_z")
-        if self.fixture_height < self.spoilboard_thickness:
+        if self.workholding == "board" and self.fixture_height < self.spoilboard_thickness:
             raise ValueError("fixture_height includes the spoilboard, so it cannot be less than spoilboard_thickness")
         return self
 

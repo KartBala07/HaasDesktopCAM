@@ -9,8 +9,9 @@ from fractions import Fraction
 from .. import machine
 from ..models import (CuttingData, Feature, Finding, JobSettings, Operation, PartModel, Plan, Tool,
                       Unmachined)
-from .common import (DRILL_MATCH, MIN_FRAME, WALL_ALLOWANCE, Refusal, TooShort, clamp_params, finding,
-                     library_cutting, radius)
+from ..stock import stock_size
+from .common import (DRILL_MATCH, MIN_FRAME, WALL_ALLOWANCE, Refusal, TooShort, bottom_allowance,
+                     clamp_params, finding, library_cutting, radius)
 from .geom import Ctx, context
 from .order import clearing_features, constraints, preferences, sequence
 from .toolpath import FEATURE_KINDS, TOOL_KINDS, build, check_tool
@@ -173,6 +174,22 @@ class _Planner:
         # by nominal size, so that of two equal cutters the shorter, stiffer one comes first
         return sorted(found, key=key or (lambda t: (kinds.index(t.kind), -t.diameter, t.stickout, t.t)))
 
+    def _fits_headroom(self, tool: Tool) -> bool:
+        need = self.settings.fixture_height + self.ctx.stock[2] + self.settings.clearance_z
+        return machine.SPINDLE_NOSE_MAX - tool.stickout >= need - 1e-9
+
+    def _too_long(self, tool: Tool, right_size: bool = False) -> str:
+        """The Z stack refusal for this tool, with the numbers."""
+        need = self.settings.fixture_height + self.ctx.stock[2] + self.settings.clearance_z
+        room = machine.SPINDLE_NOSE_MAX - need
+        middle = ("is the right size but too long for this setup" if right_size
+                  else "is too long for this setup")
+        return (f"T{tool.t} {tool.name} {middle}: it needs {tool.stickout:.3f} in of stickout and "
+                f"only {room:.3f} in is left between the stock and the spindle")
+
+    def _headroom_refused(self, tool: Tool, exc: Refusal) -> bool:
+        return "cannot clear the stock" in str(exc) and not self._fits_headroom(tool)
+
     def choose(self, kind: str, feature: Feature, candidates: list[Tool],
                **state) -> tuple[Entry | None, str]:
         refused: list[tuple[Tool, Refusal]] = []
@@ -217,7 +234,15 @@ class _Planner:
             if drills:
                 main, drill_reason = self.choose("drill", feature, drills)
             else:
-                drill_reason = f"no drill matches {dia:.4f} in within {DRILL_MATCH} in"
+                refused = [t for t, e in self.excluded
+                           if t.kind == "drill"
+                           and abs(2 * radius(t) - dia) <= DRILL_MATCH + 1e-9
+                           and self._headroom_refused(t, e)]
+                if refused:
+                    best = min(refused, key=lambda t: (abs(2 * radius(t) - dia), t.stickout, t.t))
+                    drill_reason = self._too_long(best, right_size=True)
+                else:
+                    drill_reason = f"no drill matches {dia:.4f} in within {DRILL_MATCH} in"
         bores = self.mills(0.8 * dia)
         if main is None:
             main, bore_reason = self.choose("bore", feature, bores)
@@ -301,6 +326,18 @@ class _Planner:
 
     def contour_entry(self, feature: Feature) -> tuple[Entry | None, str]:
         """The largest cutter that leaves a frame for the tabs; failing that, the largest."""
+        if self.settings.workholding == "vise":  # no tabs or frame: the largest that reaches
+            entry, reason = self.choose("contour", feature,
+                                        sorted(self.mills(), key=lambda t: (-t.diameter, t.stickout, t.t)))
+            if entry is None:
+                depth = -(self.ctx.bottom - self.ctx.breakthrough)
+                refused = [t for t, e in self.excluded
+                           if t.kind == "flat" and self._headroom_refused(t, e)
+                           and t.flute_length >= depth - 1e-6]
+                if refused:
+                    best = min(refused, key=lambda t: (-t.diameter, t.stickout, t.t))
+                    reason = self._too_long(best)
+            return entry, reason
         room = self.settings.margin_xy - MIN_FRAME - WALL_ALLOWANCE
 
         def preference(tool: Tool):
@@ -355,6 +392,30 @@ def plan_entries(ctx: Ctx, tools: list[Tool]) -> _Planner:
     planner.entries = sequence(planner.entries, constraints(ctx, planner.entries),
                                preferences(ctx, planner.entries))
     planner.drop_blocked_spots()
+    if ctx.settings.workholding == "vise":
+        grip = ctx.settings.grip_depth + machine.VISE_JAW_GAP
+        planner.findings.append(finding(
+            "warning", "second-setup",
+            f"The part stays joined to {grip:.3f} in of grip stock underneath. Turn it over, hold "
+            "it by the finished sides and face that off as a second setup. This program does not "
+            "do it."))
+        if planner.unmachined:
+            board_settings = ctx.settings.model_copy(
+                update={**machine.WORKHOLDING_DEFAULTS["board"], "workholding": "board"})
+            board_part = ctx.part.model_copy(
+                update={"stock": stock_size(ctx.part.size, board_settings)})
+            board_plan = baseline_plan(board_part, tools, board_settings)
+            machined = {fid for op in board_plan.operations for fid in op.feature_ids}
+            would = [u.feature_id for u in planner.unmachined if u.feature_id in machined]
+            if would:
+                count = len(would)
+                noun = "feature" if count == 1 else "features"
+                planner.findings.append(finding(
+                    "warning", "vise-headroom",
+                    f"The vise uses so much of the {machine.SPINDLE_NOSE_MAX:g} in under the spindle "
+                    f"that {count} {noun} cannot be cut ({', '.join(would)}). Held on the "
+                    "sacrificial board with tabs they can. Switch the workholding, use a lower "
+                    "vise, or shorter tools."))
     return planner
 
 
@@ -376,7 +437,7 @@ def _static_reason(kind: str, feature: Feature, tool: Tool, settings: JobSetting
         return "disabled in the library"
     if tool.h != tool.t:
         return "H offset differs from T"
-    need = settings.fixture_height + max(depth, 0) + settings.clearance_z
+    need = settings.fixture_height + max(depth, 0) + bottom_allowance(settings) + settings.clearance_z
     if machine.SPINDLE_NOSE_MAX - tool.stickout < need - 1e-9:
         return "too long for the Z stack"
     if through:

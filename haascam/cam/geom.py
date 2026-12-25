@@ -60,10 +60,16 @@ class Ctx:
         self.height = float(part.size[2])
         self.stock = tuple(float(v) for v in part.stock)
         self.part_top = -self.ta
-        self.bottom = -(self.ta + self.height)  # part and stock bottom
-        spare = max(0.0, settings.spoilboard_thickness - machine.SPOILBOARD_RESERVE)
-        self.breakthrough = min(machine.DEFAULT_BREAKTHROUGH, spare)
-        self.z_limit = self.bottom - spare
+        self.bottom = -(self.ta + self.height)  # part bottom in both workholdings
+        if settings.workholding == "vise":
+            self.breakthrough = machine.DEFAULT_BREAKTHROUGH
+            self.jaw_top = -self.stock[2] + settings.grip_depth  # part bottom - VISE_JAW_GAP
+            self.z_limit = self.jaw_top
+        else:
+            spare = max(0.0, settings.spoilboard_thickness - machine.SPOILBOARD_RESERVE)
+            self.breakthrough = min(machine.DEFAULT_BREAKTHROUGH, spare)
+            self.jaw_top = None
+            self.z_limit = self.bottom - spare
         sx, sy = self.stock[0], self.stock[1]
         self.window = (*self._span(sx, machine.TRAVEL_X), *self._span(sy, machine.TRAVEL_Y))
         x0, x1, y0, y1 = self.window

@@ -38,7 +38,7 @@ is a chance to get it wrong), subject to these precedence constraints:
 - drill before the bore that finishes the same hole;
 - clearing before anything that needs that clearance;
 - through cuts that could free material late;
-- contour LAST (its holding tabs keep the part in place).
+- contour LAST (its holding tabs, or the grip stock in a vise, keep the part in place).
 Where tool loads tie, keep the order face, spot, drill, bore/pocket, pocket_rest, surface,
 chamfer, contour.
 """.strip()

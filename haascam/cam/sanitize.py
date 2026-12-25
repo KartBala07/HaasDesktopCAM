@@ -132,7 +132,7 @@ def _sanitize(plan, baseline, part, tools, settings) -> Plan:
 
     # with tabs on, the outline cutter is not the agent's choice: it has to leave a frame
     outline = accepted.get(("contour", contour_id, None))
-    if outline is not None and settings.tabs > 0:
+    if outline is not None and settings.workholding != "vise" and settings.tabs > 0:
         best, _ = helper.contour_entry(features[contour_id])
         if best is not None and best.tool.id != outline.tool.id:
             accepted[best.key] = best
@@ -184,7 +184,8 @@ def _sanitize(plan, baseline, part, tools, settings) -> Plan:
                 reasons.get(feature.id) or "No safe operation was found for this feature")[:400]))
     ops, notes = assemble(ctx, kept)
     standing = [f for f in baseline.findings
-                if f.code in ("face-not-possible", "no-contour", "flat-bottom-not-finished", "not-spotted")
+                if f.code in ("face-not-possible", "no-contour", "flat-bottom-not-finished",
+                              "not-spotted", "second-setup", "vise-headroom")
                 and not (f.code == "not-spotted"
                          and any(e.kind == "spot" and e.feature_id == f.feature_id for e in kept))
                 and not (f.code == "flat-bottom-not-finished"

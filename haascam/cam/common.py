@@ -24,6 +24,13 @@ MIN_FRAME = 0.05  # narrowest stock left outside the contour slot that can hold 
 MIN_FRAME_AREA = 0.10  # in^2
 
 
+def bottom_allowance(settings: JobSettings) -> float:
+    """Stock below the part bottom: none on the board, grip depth plus jaw gap in a vise."""
+    if settings.workholding == "vise":
+        return settings.grip_depth + machine.VISE_JAW_GAP
+    return 0.0
+
+
 class CamError(ValueError):
     """A plan cannot be turned into G-code."""
 

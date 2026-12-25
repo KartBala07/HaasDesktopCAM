@@ -79,10 +79,16 @@ export function createGcodePanel(ctx) {
       if (Number.isInteger(n) && n >= 1) select(n, true);
     },
   });
-  const downloadCombined = h("button", { type: "button", onclick: () => ctx.actions.exportJob("combined") }, "Download combined .nc");
+  const downloadCombined = h("button", { type: "button", class: "primary", onclick: () => ctx.actions.exportJob("combined") }, "Download combined .nc");
   const downloadPerTool = h("button", { type: "button", onclick: () => ctx.actions.exportJob("per_tool") }, "Download per-tool .zip");
   const report = h("button", { type: "button", onclick: () => ctx.actions.report() }, "Download report");
+  const copyButton = h("button", { type: "button", onclick: () => copyShown() }, "Copy G-code");
+  const copied = h("span", { class: "action-live", role: "status", "aria-live": "polite" });
   const why = h("p", { class: "action-reason" });
+  const guideCallout = h("div", { class: "guide-callout", role: "note" },
+    stateTag("warning"),
+    h("span", { class: "guide-callout-text" }, "Before CYCLE START: check clearance over the part and vise, check Z zero with each tool, and dry run above the part."),
+    h("button", { type: "button", class: "link", onclick: () => ctx.actions.openGuide?.("machine") }, "Open the machine checklist"));
   const stats = h("div");
   const linked = h("div", { class: "linked" });
 
@@ -109,11 +115,11 @@ export function createGcodePanel(ctx) {
   }, spacer);
   new ResizeObserver(() => schedule()).observe(scroller);
 
-  const toolbar = h("div", { class: "toolbar" }, programSelect, gotoInput);
+  const toolbar = h("div", { class: "toolbar" }, programSelect, copyButton, copied, gotoInput);
   const downloads = h("div", { class: "toolbar downloads" }, downloadCombined, downloadPerTool, report, why);
   const viewerBox = h("div", { class: "gcode-body" }, toolbar, linked, scroller);
   const none = h("p", { class: "muted pad" });
-  const el = h("div", { class: "gcode" }, none, viewerBox, downloads, stats);
+  const el = h("div", { class: "gcode" }, none, viewerBox, guideCallout, downloads, stats);
 
   let lines = [];
   let marks = new Map(); // line -> severity
@@ -122,6 +128,49 @@ export function createGcodePanel(ctx) {
   let pendingScroll = null;
   let frame = 0;
   let savedTop = 0; // a detached scroll box forgets where it was
+  let copyTimer = 0;
+
+  function announceCopy(message) {
+    copied.textContent = message;
+    clearTimeout(copyTimer);
+    copyTimer = setTimeout(() => { copied.textContent = ""; }, 3000);
+  }
+
+  /** Copy without the Clipboard API: select a hidden textarea and use the old command. */
+  function legacyCopy(text) {
+    const previous = document.activeElement;
+    const area = h("textarea", { class: "sr-only", readonly: true, "aria-hidden": "true", tabindex: "-1" });
+    area.value = text;
+    document.body.append(area);
+    area.focus({ preventScroll: true });
+    area.select();
+    area.setSelectionRange(0, text.length);
+    let ok = false;
+    try {
+      ok = document.execCommand("copy");
+    } catch {
+      ok = false;
+    }
+    area.remove();
+    if (previous instanceof HTMLElement && previous.isConnected) previous.focus({ preventScroll: true });
+    return ok;
+  }
+
+  /** Copy the whole shown program, not just the selected line. */
+  async function copyShown() {
+    if (exportBlock() || state.busy) return;
+    const program = shownProgram();
+    if (!program) return;
+    const lineCount = splitLines(program.text).length.toLocaleString("en-US");
+    let ok = false;
+    try {
+      await navigator.clipboard.writeText(program.text);
+      ok = true;
+    } catch {
+      ok = legacyCopy(program.text);
+    }
+    announceCopy(ok ? `Copied ${program.name}, ${lineCount} lines` : "Copy failed. Select the G-code and copy it.");
+  }
 
   function schedule() {
     if (!frame) frame = requestAnimationFrame(() => { frame = 0; renderRows(); });
@@ -290,9 +339,12 @@ export function createGcodePanel(ctx) {
       const block = exportBlock();
       downloadCombined.disabled = !!block || state.busy;
       downloadPerTool.disabled = !!block || state.busy;
+      copyButton.disabled = !!block || state.busy;
+      copyButton.title = block ? `Copy G-code blocked. ${block}` : "";
       report.disabled = !job.programs || isRunning() || state.busy;
       why.textContent = block ? `Download blocked. ${block}` : "";
       downloads.hidden = !job.programs;
+      guideCallout.hidden = !job.programs;
       if (pendingScroll && program) {
         // wait until the panel has a size
         requestAnimationFrame(() => {

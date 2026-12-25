@@ -86,9 +86,9 @@ class Findings:
                 )
         return items
 
-    def checks(self, details: dict[str, str]) -> list[CheckResult]:
+    def checks(self, details: dict[str, str], extra: tuple[str, ...] = ()) -> list[CheckResult]:
         results = []
-        for name in CHECK_NAMES:
+        for name in (*CHECK_NAMES, *extra):
             errors = self._count.get((name, "error"), 0)
             warnings = self._count.get((name, "warning"), 0)
             if errors or warnings:

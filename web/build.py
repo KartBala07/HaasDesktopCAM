@@ -38,7 +38,22 @@ PAGE_DESCRIPTION = (
 PAGE_URL = "https://kartbala07.github.io/HaasDesktopCAM/"
 NOTICE_TEXT = (
     "Web version: runs in this browser, files are not uploaded. "
-    "Rules only, no AI. Dry run every program before cutting."
+    "Rules only, no AI. Dry run every program before cutting. "
+    "Independent tool. Not affiliated with or endorsed by Haas Automation, Inc."
+)
+THEME_SCRIPT = (
+    "  <script>\n"
+    "    (function () {\n"
+    '      var theme = "dark";\n'
+    "      try {\n"
+    '        var saved = localStorage.getItem("haascam.theme");\n'
+    '        if (saved === "light" || saved === "dark") theme = saved;\n'
+    "      } catch (err) {}\n"
+    '      document.documentElement.dataset.theme = theme;\n'
+    "      var meta = document.querySelector('meta[name=\"color-scheme\"]');\n"
+    '      if (meta) meta.setAttribute("content", theme);\n'
+    "    })();\n"
+    "  </script>\n"
 )
 
 
@@ -378,12 +393,13 @@ def notices_html(lock: dict, cache_dir: Path, static_dir: Path) -> str:
     rows_html = "\n        ".join(body_rows)
     return (
         "<!doctype html>\n"
-        '<html lang="en">\n'
+        '<html lang="en" data-theme="dark">\n'
         "<head>\n"
         '  <meta charset="utf-8">\n'
         '  <meta name="viewport" content="width=device-width, initial-scale=1">\n'
-        '  <meta name="color-scheme" content="light dark">\n'
-        "  <title>Notices - Haas Desktop Mill CAM</title>\n"
+        '  <meta name="color-scheme" content="dark">\n'
+        + THEME_SCRIPT
+        + "  <title>Notices - Haas Desktop Mill CAM</title>\n"
         '  <link rel="icon" href="data:,">\n'
         '  <link rel="stylesheet" href="./static/css/app.css">\n'
         '  <link rel="stylesheet" href="./pages.css">\n'

@@ -190,6 +190,9 @@ def _header(writer: Writer, ctx, part: PartModel, tools: list[Tool], number: int
                    else "MANUAL TOOL CHANGE AT EACH M00")
     writer.comment("G54 X0 Y0 = FRONT LEFT CORNER OF STOCK, Z0 = STOCK TOP")
     writer.comment("STOCK " + " ".join(f"{a}{writer.num(v)}" for a, v in zip("XYZ", ctx.stock)))
+    if s.workholding == "vise":
+        jaw_top = -ctx.stock[2] + s.grip_depth
+        writer.comment(f"VISE GRIP {writer.num(s.grip_depth)} JAW TOP Z{writer.num(jaw_top)}")
     for tool in tools:
         writer.comment(f"T{tool.t} H{tool.h:02d} {tool.name}")
     writer.comment("VERIFY WITH DRY RUN BEFORE CUTTING")

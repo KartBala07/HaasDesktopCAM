@@ -50,10 +50,11 @@ def validate(
 
     _travel(results, findings)
     _z_checks(results, names, library, used, part, settings, findings)
+    _vise_jaws(results, names, library, used, part, settings, findings)
     _outside_stock(moves, names, library, part, settings, findings)
 
     stats = _stats(results, settings)
-    details = _details(results, stats, settings)
+    details = _details(results, stats, settings, part)
 
     tris = mesh_triangles(part)
     if not all(v > 0 and math.isfinite(v) for v in part.stock) or len(tris) == 0:
@@ -64,12 +65,13 @@ def validate(
 
     result = findings.result()
     label_findings(result, programs)  # after every check: labels never influence a result
+    extra = ("vise-jaws",) if settings.workholding == "vise" else ()
     return Validation(
         findings=result,
         ok=not any(f.severity == "error" for f in result),
         stats=stats,
         segments=_segments(moves),
-        checks=findings.checks(details),
+        checks=findings.checks(details, extra),
     )
 
 
@@ -139,9 +141,10 @@ def _simulate(moves, names, cutters, tris, part, settings, findings, stats, deta
         [v[0] for v in events.gouge.values()] + [v[0] for v in events.lateral.values()], default=0.0
     )
     silhouette = material.mask_of(shapely.union_all(outlines.silhouette_parts()), grid)
-    stats["max_leftover"] = material.leftover(simulator.heights, surface, silhouette, part, grid, findings)
+    stats["max_leftover"] = material.leftover(simulator.heights, surface, silhouette, part, grid,
+                                              settings, findings)
     details["tabs"] = material.tabs(simulator.heights, silhouette, outlines, part, grid, settings, findings)
-    material.loose_slugs(simulator.heights, floor, part, grid, findings)
+    material.loose_slugs(simulator.heights, floor, part, grid, settings, findings)
     details["gouge"] = (f"No cut deeper than 0.003 in below, or 0.002 in sideways into, the finished part "
                         f"(simulation cell {cell:.4f} in).")
     details["leftover"] = f"Nothing more than {material.LEFTOVER_THRESHOLD} in left above the finished part."
@@ -195,12 +198,22 @@ def _outside_stock(moves: list[Move], names, library, part, settings, findings) 
                      line, names[prog])
 
 
+def _jaw_top(part: PartModel, settings: JobSettings) -> float:
+    """G54 height of the vise jaw tops (DESIGN.md section 10)."""
+    return -part.stock[2] + settings.grip_depth
+
+
 def _z_checks(results: Results, names, library, used, part, settings, findings) -> None:
     moves = results.moves
     stock_z = part.stock[2]
+    vise = settings.workholding == "vise"
+    jaw_top = _jaw_top(part, settings)
     bottoms: dict[int, tuple[float, int, int]] = {}
     floors: dict[int, float] = {}
     for number in used:
+        if vise:
+            floors[number] = jaw_top
+            continue
         tool = library[number]
         point = 0.0
         if tool.kind == "drill":
@@ -218,9 +231,14 @@ def _z_checks(results: Results, names, library, used, part, settings, findings) 
         if best is None or low < best[0]:
             bottoms[number] = (low, move.prog, move.line)
         if low < floors[number] - 2e-4:
-            findings.add("z-floor", f"Z{low:.4f} is below the lowest allowed depth {floors[number]:.4f} "
-                         "for this tool (stock bottom plus breakthrough, inside the spoilboard). "
-                         "Reduce the depth.", move.line, names[move.prog])
+            if vise:
+                findings.add("z-floor", f"Z{low:.4f} is below the vise jaw top {floors[number]:.4f} "
+                             "for this tool. The stock is gripped in the jaws there; keep every cut at "
+                             "or above the jaw top.", move.line, names[move.prog])
+            else:
+                findings.add("z-floor", f"Z{low:.4f} is below the lowest allowed depth {floors[number]:.4f} "
+                             "for this tool (stock bottom plus breakthrough, inside the spoilboard). "
+                             "Reduce the depth.", move.line, names[move.prog])
         top = home_z(library[number], settings, stock_z)
         if move.z1 > top + 1e-3:
             findings.add("travel", f"Z{move.z1:.3f} is higher than the machine can go with T{number} "
@@ -249,6 +267,54 @@ def _z_checks(results: Results, names, library, used, part, settings, findings) 
                          "Raise the fixture or use a longer stickout.", line, names[prog])
 
 
+def _vise_jaws(results: Results, names, library, used, part, settings, findings) -> None:
+    """Vise jaws sit beside the stock at the jaw top height; nothing may go below them."""
+    if settings.workholding != "vise":
+        return
+    stock_z = part.stock[2]
+    expected = settings.top_allowance + part.size[2] + settings.grip_depth + machine.VISE_JAW_GAP
+    if abs(stock_z - expected) > 1e-4:
+        findings.add(
+            "vise-jaws",
+            f"The stock height {stock_z:.4f} in does not match the vise setup: top allowance "
+            f"{settings.top_allowance:.4f} + part height {part.size[2]:.4f} + grip depth "
+            f"{settings.grip_depth:.4f} + jaw gap {machine.VISE_JAW_GAP:.2f} = {expected:.4f} in. "
+            "The program was made for other settings. Rebuild the job with the matching stock height.",
+            key="vise-stock",
+        )
+    jaw_top = _jaw_top(part, settings)
+    tolerance = 1e-4
+    lowest: dict[int, tuple[float, int, int]] = {}
+    for move in results.moves:
+        if move.tool not in library:
+            continue
+        low = min(move.z0, move.z1)
+        best = lowest.get(move.tool)
+        if best is None or low < best[0]:
+            lowest[move.tool] = (low, move.prog, move.line)
+        if low < jaw_top - tolerance:
+            findings.add(
+                "vise-jaws",
+                f"Z{low:.4f} at X{move.x1:.3f} Y{move.y1:.3f} is below the vise jaw top "
+                f"Z{jaw_top:.4f}. The jaws are in the way beside the stock; keep every cut at or "
+                f"above Z{jaw_top:.4f} and cut the part down to the part bottom only.",
+                move.line, names[move.prog],
+            )
+    for number in used:
+        tool = library[number]
+        if number not in lowest:
+            continue
+        low, prog, line = lowest[number]
+        nose = low + tool.stickout
+        if nose < jaw_top - tolerance:
+            findings.add(
+                "vise-jaws",
+                f"With T{number} at its lowest Z{low:.4f}, the collet nut at Z{nose:.4f} comes below "
+                f"the vise jaw top Z{jaw_top:.4f}. Use a shorter stickout or keep the tool higher.",
+                line, names[prog], key="nose",
+            )
+
+
 def _stats(results: Results, settings: JobSettings) -> dict[str, float]:
     cut = rapid = minutes = 0.0
     min_z = 0.0
@@ -275,12 +341,21 @@ def _stats(results: Results, settings: JobSettings) -> dict[str, float]:
     }
 
 
-def _details(results: Results, stats: dict[str, float], settings: JobSettings) -> dict[str, str]:
+def _details(results: Results, stats: dict[str, float], settings: JobSettings,
+             part: PartModel | None = None) -> dict[str, str]:
     extents = results.extents
 
     def span(axis) -> float:
         return axis[1] - axis[0] if axis[0] <= axis[1] else 0.0
 
+    if settings.workholding == "vise" and part is not None:
+        jaw_top = _jaw_top(part, settings)
+        z_floor_detail = f"Lowest Z {stats['min_z']:.4f} in stays above the vise jaw top {jaw_top:.4f}."
+        vise_detail = ("No cutter or collet nut goes below the vise jaw top, and the stock height "
+                       "matches the vise setup.")
+    else:
+        z_floor_detail = f"Lowest Z {stats['min_z']:.4f} in stays within the spoilboard limit."
+        vise_detail = "Vise jaws are only checked for vise jobs."
     return {
         "safe-start": "Every program sets units, G90, G17, G40, G49, G80 and G54 before acting.",
         "units": f"Units are {settings.output_units} as requested.",
@@ -292,7 +367,8 @@ def _details(results: Results, stats: dict[str, float], settings: JobSettings) -
         "outside-stock": "Nothing goes low further beyond the stock than a normal lead-in.",
         "travel": (f"X span {span(extents.x):.3f} in, Y span {span(extents.y):.3f} in, "
                    f"Z span {span(extents.z):.3f} in."),
-        "z-floor": f"Lowest Z {stats['min_z']:.4f} in stays within the spoilboard limit.",
+        "z-floor": z_floor_detail,
+        "vise-jaws": vise_detail,
         "rapid-in-stock": "No rapid move touches remaining stock.",
         "holder": "Flutes, shank and collet nut stay clear of the stock.",
         "z-stack": "Every tool fits above the fixture and stock with the head up.",

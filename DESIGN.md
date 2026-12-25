@@ -306,3 +306,28 @@ Sources: [Haas UK Desktop Mill page](https://www.haas.co.uk/desktop-mill/), Haas
 - Comments: parentheses, upper-case ASCII letters, digits, space and `.-/+=:,#` only; never nested; at most 60 characters.
 - Spindle warm-up: the NGC manual asks for a warm-up after 4 idle days (program O09220 on full-size mills) (*). The setup sheet reminds the operator and points to the machine's own manual; we do not invent a cycle.
 - Haas names "plastics and machinable wax" as permitted; the individual plastics are our reading of that.
+
+## 10. Workholding, stock plan, orientation advisor, theme and guides
+
+**Settings** (`JobSettings`): `workholding: Literal["board", "vise"] = "board"`, `grip_depth: float = Field(0.2, gt=0, le=1)` (stock held below the jaw tops, vise only). `fixture_height >= spoilboard_thickness` is only required for `board`. In a vise `fixture_height` is table to stock underside (vise bed plus parallels). Model defaults stay `board`, so old jobs load and give the same G-code byte for byte. The UI starts new jobs with `vise`.
+
+**Constants** (`machine.py`): `VISE_JAW_GAP = 0.10` (stock between the jaw tops and the part bottom: room for the 0.02 breakthrough plus the point of a 1/4 in drill), `MIN_MARGIN = {"board": 0.35, "vise": 0.10}`, `MIN_TOP_ALLOWANCE = 0.02`, `WORKHOLDING_DEFAULTS = {"board": {"margin_xy": 0.35, "fixture_height": 0.5, "tabs": 4}, "vise": {"margin_xy": 0.10, "fixture_height": 1.0, "tabs": 0}}`. These are this app's choices, not Haas figures.
+
+**Vertical geometry** (G54 frame, Z0 = stock top):
+- part bottom = `-(top_allowance + size[2])` in both modes
+- `bottom_allowance` = `0` (board) or `grip_depth + VISE_JAW_GAP` (vise)
+- `part.stock[2]` = `top_allowance + size[2] + bottom_allowance`; stock bottom = `-part.stock[2]`
+- jaw top (vise) = `-part.stock[2] + grip_depth` = part bottom - `VISE_JAW_GAP`
+
+**Safety rule.** In a vise no part of any cutter, at any XY, ever goes below the jaw top. The jaws are assumed to be everywhere beside the stock. The planner and the checker each work this out for themselves. In a vise there are no tabs and no loose pieces: the finished part stays joined to the gripped stock, and the operator turns it over and faces the grip stock off in a second setup that this app does not program.
+
+**Stock plan** (`haascam/stock.py`): `stock_size(size, settings) -> (x, y, z)` is the only place the stock size is worked out. `stock_plan(size, settings) -> dict`:
+`{workholding, part: [x,y,z], minimum: [x,y,z], current: [x,y,z], ok: bool, short: [{axis, need, have}], z_parts: [{key, label, value}] (top to bottom, sums to minimum z), margin_min, notes: [str]}`. `minimum` uses `MIN_MARGIN` and `MIN_TOP_ALLOWANCE`; `current` uses the settings. HTTP: `GET /api/jobs/{id}/stock-plan`, `POST /api/stock-plan` with `{size: [x,y,z] inches, settings?: {...}}`. `GET /api/health` also returns `workholding_defaults`.
+
+**Orientation advisor** (`GET /api/jobs/{id}/orientations`, best first): today's keys plus `setups` (int, setups needed to reach every face, counting the vise flip), `thin_wall_ratio` (tallest unsupported height / thickness, 0 if nothing is thin), `stock: [x,y,z]`, `up_face` / `down_face` (model axis names such as "+Z"), `reasons: [str]`, `cautions: [str]`, `recommended: bool` (only the first, and only if it fits).
+
+**Theme.** `<html data-theme="dark|light">`, default dark, `localStorage["haascam.theme"]`, event `haascam:theme` on `document` after a change. Colours only through CSS custom properties.
+
+**Guides.** `static/js/guides.js` exports `createGuides(root, {button, getJob}) -> {open(tab), close(), update()}`, tabs `website` and `machine`, checks kept in `localStorage`. `static/js/glossary.js` exports `term(key, text?)`, an accessible inline tooltip.
+
+**Branding.** Haas-inspired colours only. Never the Haas logo, wordmark artwork or web fonts, and always the line "Independent tool. Not affiliated with or endorsed by Haas Automation, Inc."

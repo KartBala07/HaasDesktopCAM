@@ -15,24 +15,30 @@
 
 .web-gate-card {
   width: 100%;
-  max-width: 460px;
+  max-width: 480px;
   display: flex;
   flex-direction: column;
   gap: 10px;
   padding: 20px;
-  background: var(--panel);
+  background: var(--card);
   border: 1px solid var(--rule);
-  border-radius: var(--radius);
+  border-top: 4px solid var(--brand);
+  border-radius: 4px;
+  box-shadow: var(--shadow);
 }
 
 .web-gate-title {
   margin: 0;
-  font-size: 15px;
-  font-weight: 650;
+  color: var(--brand);
+  font-family: var(--font-head);
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
 }
 
 .web-gate-stage {
-  font-weight: 600;
+  font-weight: 700;
   overflow-wrap: anywhere;
 }
 
@@ -72,7 +78,10 @@
 
 .web-gate-error-text {
   color: var(--danger);
-  font-weight: 600;
+  background: var(--danger-soft);
+  border-left: 4px solid var(--danger);
+  padding: 6px 8px;
+  font-weight: 700;
   overflow-wrap: anywhere;
 }
 
@@ -99,7 +108,7 @@
   align-items: center;
   min-height: 24px;
   padding: 0 2px;
-  color: var(--accent);
+  color: var(--ink-red);
   text-decoration: underline;
   text-underline-offset: 2px;
 }
@@ -112,9 +121,9 @@
   z-index: 1100;
   padding: 8px 12px;
   background: var(--danger-soft);
-  border-top: 1px solid var(--danger);
+  border-top: 3px solid var(--danger);
   color: var(--text);
-  font-size: 13px;
+  font-size: 14px;
 }
 
 /* notices.html */
@@ -123,6 +132,8 @@ body.notices-page {
   height: auto;
   min-height: 100%;
   overflow: auto;
+  background: var(--bg);
+  color: var(--text);
 }
 
 .notices-page main {
@@ -132,13 +143,16 @@ body.notices-page {
 }
 
 .notices-page h1 {
-  font-size: 18px;
+  font-family: var(--font-head);
+  font-size: 19px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
   margin-bottom: 10px;
 }
 
 .notices-page p,
 .notices-page li {
-  font-size: 13px;
+  font-size: 14px;
 }
 
 .notices-page .back {
@@ -146,7 +160,7 @@ body.notices-page {
   align-items: center;
   min-height: 24px;
   margin-bottom: 16px;
-  color: var(--accent);
+  color: var(--ink-red);
   text-decoration: underline;
   text-underline-offset: 2px;
 }
@@ -155,6 +169,9 @@ body.notices-page {
   width: 100%;
   border-collapse: collapse;
   margin-top: 14px;
+  background: var(--card);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
 }
 
 .notices-page th,
@@ -167,15 +184,30 @@ body.notices-page {
 }
 
 .notices-page th {
+  font-family: var(--font-head);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
   color: var(--muted);
   border-bottom-color: var(--rule);
 }
 
 .notices-page a {
-  color: var(--accent);
+  color: var(--ink-red);
   text-decoration: underline;
   text-underline-offset: 2px;
   padding: 3px 0;
+}
+
+@media (max-width: 599px) {
+  .notices-page th,
+  .notices-page td { padding: 5px 4px; font-size: 12px; }
+}
+
+@media (pointer: coarse), (max-width: 599px) {
+  .web-gate-retry,
+  .web-notice a,
+  .notices-page .back,
+  .notices-page a { min-height: 44px; }
 }

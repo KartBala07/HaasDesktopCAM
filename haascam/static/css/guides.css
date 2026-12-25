@@ -1,0 +1,333 @@
+/* Guides sidebar, glossary terms and popover, and the callout that links to the machine checklist.
+   Colours come only from the theme variables in app.css, so both themes work.
+   Layout (flex item on wide screens, fixed drawer on narrow ones) is set in app.css. */
+
+.guides {
+  width: 380px;
+  flex: none;
+  min-width: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--panel);
+  color: var(--text);
+}
+
+/* ---------- header and tabs (sticky together so the tabs stay reachable) ---------- */
+
+.guide-top {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: var(--panel);
+}
+
+.guide-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--rule);
+}
+
+.guide-title { font-size: 15px; font-weight: 700; }
+.guide-close, .guide-reset { min-height: 24px; }
+
+.guide-tabs {
+  display: flex;
+  border-bottom: 1px solid var(--rule);
+  background: var(--surface);
+}
+
+.guide-tabs [role="tab"] {
+  flex: 1 1 50%;
+  min-width: 0;
+  min-height: 24px;
+  padding: 8px 10px;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: normal;
+  text-align: center;
+}
+
+.guide-tabs [role="tab"]:hover:not(:disabled) {
+  background: var(--panel);
+  border-color: transparent;
+  border-bottom-color: var(--rule);
+  color: var(--text);
+}
+
+.guide-tabs [role="tab"][aria-selected="true"] {
+  background: var(--panel);
+  color: var(--text);
+  border-bottom-color: var(--brand);
+}
+
+/* ---------- panel and progress ---------- */
+
+.guide-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px 24px;
+}
+
+.guide-intro { color: var(--muted); }
+
+.guide-progress {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 8px 10px;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+}
+
+.guide-count { font-weight: 700; font-variant-numeric: tabular-nums; }
+
+.guide-bar {
+  grid-column: 1 / -1;
+  height: 6px;
+  background: var(--rule);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.guide-bar-fill {
+  display: block;
+  height: 100%;
+  width: 0%;
+  background: var(--brand);
+  transition: width 0.15s ease;
+}
+
+/* ---------- steps ---------- */
+
+.guide-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.guide-step {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--rule);
+  scroll-margin-top: 116px;
+}
+
+.guide-step:last-child { border-bottom: 0; }
+
+.guide-step-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.guide-num {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  line-height: 24px;
+  text-align: center;
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--brand-text);
+  background: var(--brand);
+  border-radius: 50%;
+}
+
+.guide-step.is-done .guide-num {
+  background: var(--muted);
+  color: var(--panel);
+}
+
+.guide-check {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: flex-start;
+  gap: 8px;
+  min-height: 24px;
+  cursor: pointer;
+}
+
+.guide-check input {
+  width: 20px;
+  height: 20px;
+  margin-top: 2px;
+  accent-color: var(--brand);
+}
+
+.guide-step-title { font-weight: 700; line-height: 1.35; }
+.guide-step.is-done .guide-step-title { color: var(--muted); }
+
+.guide-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 6px 0 0 32px;
+}
+
+.guide-body p { line-height: 1.45; }
+
+.guide-sub {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding-left: 18px;
+  list-style: disc;
+}
+
+.guide-confirm {
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.guide-confirm .icon { flex: none; margin-top: 3px; }
+
+.guide-warn {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 2px 6px;
+  padding: 8px 10px;
+  background: var(--warn-soft);
+  border-left: 3px solid var(--warn);
+  border-radius: var(--radius);
+}
+
+.guide-warn .state { flex: none; }
+.guide-warn .state-warning { color: var(--warn); }
+
+.guide-live {
+  padding: 6px 8px;
+  background: var(--surface);
+  border: 1px dashed var(--rule);
+  border-radius: var(--radius);
+  font-size: 12.5px;
+}
+
+.guide-live p + p { margin-top: 3px; }
+
+.guide-live-list {
+  margin: 4px 0 0;
+  padding-left: 18px;
+  list-style: disc;
+}
+
+.guide-live-list li { overflow-wrap: anywhere; }
+
+/* ---------- callout that links to the machine checklist (G-code and Tool setup tabs) ---------- */
+
+.guide-callout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 6px 8px;
+  padding: 8px 12px;
+  background: var(--warn-soft);
+  border-bottom: 1px solid var(--rule);
+  border-left: 3px solid var(--warn);
+}
+
+/* The text keeps the full row when the panel is narrow, so the button wraps below it
+   instead of squeezing the text into a tall ragged column. */
+.guide-callout .state { flex: none; margin-top: 2px; }
+.guide-callout-text { flex: 1 1 60%; min-width: 0; }
+.guide-callout button.link { flex: 0 0 auto; min-height: 24px; }
+
+.setup-callout { border-top: 1px solid var(--rule); }
+
+/* ---------- glossary terms and popover ---------- */
+
+/* Inline glossary term: a neutral dotted underline, not a red error squiggle.
+   Inline padding gives a 24px hit area; vertical padding and vertical margins do not
+   change the line box, so the paragraph keeps an even, un-ragged line height. */
+.term {
+  display: inline;
+  position: relative;
+  min-height: 0;
+  margin: -11px -9px;
+  padding: 11px 9px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+  text-decoration: underline dotted var(--muted);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+  white-space: normal;
+  cursor: help;
+}
+
+.term:hover:not(:disabled),
+.term:focus-visible,
+.term[aria-describedby] {
+  background: none;
+  color: inherit;
+  text-decoration-style: solid;
+  text-decoration-color: var(--text);
+}
+
+.term-tip {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 200;
+  max-width: min(300px, calc(100vw - 16px));
+  padding: 8px 10px;
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--rule);
+  border-left: 3px solid var(--brand);
+  border-radius: var(--radius);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.35);
+  font-size: 12.5px;
+  line-height: 1.4;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.term-tip strong { display: block; font-weight: 700; margin-bottom: 2px; }
+.term-tip strong::first-letter { text-transform: uppercase; }
+
+/* ---------- copy status in the G-code toolbar ---------- */
+
+.action-live { color: var(--muted); font-size: 12px; }
+
+/* ---------- phones and touch screens ---------- */
+
+@media (pointer: coarse), (max-width: 599px) {
+  .guide-close,
+  .guide-reset,
+  .guide-tabs [role="tab"],
+  .guide-check {
+    min-height: 44px;
+  }
+
+  .guide-close, .guide-reset { min-width: 44px; }
+  .guide-check { align-items: center; padding: 4px 0; }
+  .guide-check input { width: 22px; height: 22px; margin-top: 0; }
+  .guide-callout button.link { min-height: 44px; padding: 0 4px; }
+
+  /* Inline padding enlarges the tap area of a term without moving the line of text. */
+  .term { margin: -14px -9px; padding: 14px 9px; }
+}
+
+@media print {
+  .guides, .term-tip, .guide-callout { display: none !important; }
+}

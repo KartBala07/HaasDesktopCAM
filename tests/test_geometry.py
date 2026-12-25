@@ -568,7 +568,10 @@ def test_suggest_orientation(tmp_path):
     )
     ranked = suggest_orientation_inprocess(write_step(tmp_path / "o.step", shape), SETTINGS)
     assert len(ranked) == 12
-    assert set(ranked[0]) == {"up_axis", "rotate_z", "size", "fits", "unreachable_count"}
+    assert set(ranked[0]) == {
+        "up_axis", "rotate_z", "size", "fits", "unreachable_count", "setups",
+        "thin_wall_ratio", "stock", "up_face", "down_face", "reasons", "cautions", "recommended",
+    }
     assert ranked[0]["up_axis"] == "-Y" and ranked[0]["fits"] and ranked[0]["unreachable_count"] == 0
     np.testing.assert_allclose(ranked[0]["size"], (2, 8, 0.5), atol=0.001)
     assert [r["fits"] for r in ranked] == sorted((r["fits"] for r in ranked), reverse=True)

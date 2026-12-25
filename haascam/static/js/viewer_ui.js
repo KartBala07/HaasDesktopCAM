@@ -11,7 +11,7 @@ const LEGEND = [
   ["edges", "CAD edges"],
   ["stock", "Stock"],
   ["envelope", "Travel envelope"],
-  ["table", "Table and spoilboard"],
+  ["table", "Table and vise or board"],
 ];
 const DURATIONS = [["120", "Slow"], ["45", "Medium"], ["12", "Fast"]];
 const STEPS = 10000;

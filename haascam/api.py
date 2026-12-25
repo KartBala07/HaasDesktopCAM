@@ -18,7 +18,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
 
-from . import machine, samples
+from . import machine, samples, stock
 from .agents.client import AIClient
 from .agents.orchestrator import Kernel
 from .jobs import JobError, JobStore
@@ -41,6 +41,11 @@ class Acknowledge(BaseModel):
 
 class Question(BaseModel):
     question: str = Field(min_length=1, max_length=1000)
+
+
+class StockPlanRequest(BaseModel):
+    size: list[float] = Field(min_length=3, max_length=3)
+    settings: JobSettings | None = None
 
 
 def _error(status: int, detail: str, **extra: object) -> JSONResponse:
@@ -160,7 +165,16 @@ def create_app(data_dir: Path | str | None = None, ai: AIClient | None = None, k
                 "rpm_min": machine.RPM_MIN, "rpm_max": machine.RPM_MAX, "feed_max": machine.FEED_MAX,
                 "nose_to_table": machine.SPINDLE_NOSE_MAX,
             },
+            "workholding_defaults": machine.WORKHOLDING_DEFAULTS,
         }
+
+    @app.post("/api/stock-plan")
+    async def make_stock_plan(body: StockPlanRequest):
+        settings = body.settings if body.settings is not None else JobSettings.model_validate({})
+        try:
+            return stock.stock_plan(tuple(body.size), settings)
+        except ValueError as exc:
+            raise JobError(str(exc), 422) from exc
 
     @app.get("/api/samples")
     async def list_samples():
@@ -211,6 +225,14 @@ def create_app(data_dir: Path | str | None = None, ai: AIClient | None = None, k
             if type(exc).__name__ != "StepError":
                 raise
             raise JobError(str(exc), 422) from exc
+
+    @app.get("/api/jobs/{job_id}/stock-plan")
+    async def job_stock_plan(job_id: str):
+        job = store.get(job_id)
+        part = job.part
+        if part is None:
+            raise JobError("The part has not been analyzed yet.")
+        return stock.stock_plan(part.size, job.state.settings)
 
     @app.get("/api/jobs/{job_id}/mesh")
     async def mesh(job_id: str):

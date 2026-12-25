@@ -237,10 +237,19 @@ def answer(question: str, job: QAContext) -> OperatorAnswer:
     if has("stock", "blank", "material size", "how big", "size"):
         if not job.part:
             return reply("The part has not been analyzed yet.")
+        if job.settings.workholding == "vise":
+            support = (
+                f"It is held in a vise with {job.settings.grip_depth:.3f} in of grip stock under the "
+                f"part, {job.settings.fixture_height:.3f} in from the table to the bottom of the stock."
+            )
+        else:
+            support = (
+                f"It sits on a {job.settings.spoilboard_thickness:.3f} in spoilboard, "
+                f"{job.settings.fixture_height:.3f} in from the table to the bottom of the stock."
+            )
         return reply(
             f"Cut the stock to {_size(job.part.stock)} ({job.settings.material}). The finished part is "
-            f"{_size(job.part.size)}. It sits on a {job.settings.spoilboard_thickness:.3f} in spoilboard, "
-            f"{job.settings.fixture_height:.3f} in from the table to the bottom of the stock."
+            f"{_size(job.part.size)}. {support}"
         )
     if has("how long", "time", "minutes", "duration"):
         if not job.programs:

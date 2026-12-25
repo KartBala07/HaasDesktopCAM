@@ -130,6 +130,8 @@ def verify(ctx: Ctx, kind: str, tool: Tool, items: list) -> None:
         if not (x0 - 1e-6 <= item.x <= x1 + 1e-6 and y0 - 1e-6 <= item.y <= y1 + 1e-6):
             raise Refusal("the toolpath would leave the machine travel")
         if item.z < ctx.z_limit - 1e-6:
+            if ctx.settings.workholding == "vise":
+                raise Refusal("the toolpath would go below the vise jaw tops")
             raise Refusal("the toolpath would cut too deep into the spoilboard")
         if isinstance(item, Cycle):
             previous = None

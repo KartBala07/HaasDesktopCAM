@@ -2,10 +2,35 @@
 
 from __future__ import annotations
 
+from .. import machine
 from ..models import JobSettings, Plan, SetupStep, Tool
 from ..tools import effective_diameter, tool_warnings
 
 PAPER = 0.003
+
+
+def _vise_steps(settings: JobSettings) -> list[str]:
+    """Fixing the stock in a vise, without a spoilboard."""
+    grip = settings.grip_depth
+    gap = machine.VISE_JAW_GAP
+    return [
+        "Clean the vise jaws, bed and parallels. Set the stock on the parallels, top face up.",
+        f"Grip exactly {grip:.3f} in of the stock, no more: the jaw tops must be no higher than "
+        f"{grip:.3f} in above the stock underside. Higher jaws can be hit by the cutter. This "
+        f"leaves {gap:.3f} in of free stock between the jaws and the finished part.",
+        "Tighten the vise, tap the stock down onto both parallels, and check that neither parallel "
+        "moves.",
+        f"Measure from the table to the stock underside. This job assumes {settings.fixture_height:.3f} "
+        "in. If yours differs, change \"Table to stock underside\" on the Part tab and generate the "
+        "G-code again before cutting.",
+    ]
+
+
+def _second_setup(settings: JobSettings) -> str:
+    grip = settings.grip_depth + machine.VISE_JAW_GAP
+    return (f"After this program the part is still joined to {grip:.3f} in of stock underneath. "
+            "Turn it over, hold it by the finished sides and face that grip stock off as a second "
+            "setup. This program does not do it.")
 
 
 def _touch_off(tool: Tool, settings: JobSettings, faced: bool) -> list[str]:
@@ -74,12 +99,18 @@ def setup_sheet(plan: Plan, tools: list[Tool], settings: JobSettings) -> list[Se
         steps: list[str] = []
         warnings: list[str] = [f.message for f in tool_warnings(tool)]
         if number == 1:
+            if settings.workholding == "vise":
+                fix = _vise_steps(settings)
+            else:
+                fix = [
+                    "Fix the stock on the sacrificial board so nothing is within the tool path: "
+                    f"at least {settings.spoilboard_thickness:.3f} in of board under the whole part, stock "
+                    f"underside {settings.fixture_height:.3f} in above the table.",
+                ]
             steps += [
                 f"Before anything else: set Setting 9 to {unit} and Setting 113 (tool change method) to "
                 "Manual (*).",
-                "Fix the stock on the sacrificial board so nothing is within the tool path: "
-                f"at least {settings.spoilboard_thickness:.3f} in of board under the whole part, stock "
-                f"underside {settings.fixture_height:.3f} in above the table.",
+                *fix,
                 "Set G54: X0 Y0 at the front-left corner of the stock. Set the G54 Z value to 0 (Z is "
                 "carried by each tool's H offset).",
                 "Warm up the spindle before cutting if the machine has been idle for 4 days or more; "
@@ -116,4 +147,6 @@ def setup_sheet(plan: Plan, tools: list[Tool], settings: JobSettings) -> list[Se
             title=f"Tool {number} of {len(loads)}: T{tool.t} {tool.name} "
                   f"({', '.join(op.id + ' ' + op.kind.replace('_', ' ') for op in ops)})",
             steps=steps, warnings=warnings, written_by="rules"))
+    if settings.workholding == "vise" and sheet:
+        sheet[-1].steps.append(_second_setup(settings))
     return sheet

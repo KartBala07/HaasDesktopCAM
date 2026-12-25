@@ -8,7 +8,8 @@ import numpy as np
 
 from ..machine import SPINDLE_NOSE_MAX, TRAVEL
 from ..models import JobSettings, Mesh, PartModel
-from . import kernel
+from ..stock import stock_size
+from . import advisor, kernel
 from .errors import StepError
 from .features import Recognizer
 from .preflight import SHORT_STICKOUT, preflight, stack_height
@@ -77,11 +78,7 @@ def load(path: Path, settings: JobSettings) -> PartModel:
     features, unreachable = recognizer.run()
 
     size = tuple(round(float(v), 6) for v in high - low)
-    stock = (
-        round(size[0] + 2 * margin, 6),
-        round(size[1] + 2 * margin, 6),
-        round(size[2] + settings.top_allowance, 6),
-    )
+    stock = stock_size(size, settings)
     return PartModel(
         filename=sanitize(path.name),
         source_units=units,
@@ -97,7 +94,7 @@ def load(path: Path, settings: JobSettings) -> PartModel:
 
 
 def orientations(path: Path, settings: JobSettings) -> list[dict]:
-    """Every up axis and quarter turn, best first: fits, then fewest unreachable, then lowest."""
+    """Every up axis and quarter turn, best first (DESIGN.md section 10)."""
     _, _, body = _read(path)
     shape = kernel.to_inches(body.shape)
     low, high = kernel.bounds(shape)
@@ -105,26 +102,78 @@ def orientations(path: Path, settings: JobSettings) -> list[dict]:
     tess = kernel.tessellate(shape, _RANK_DEFLECTION, _RANK_ANGLE)
     triangles, normals = tess.triangles, tess.vertex_normals
 
-    results = []
+    axes: dict[str, dict] = {}
     for up_axis in _UP_AXES:
         matrix = kernel.rotation_matrix(up_axis)
         # The shape work is done once; only the numbers turn.
         tess.triangles, tess.vertex_normals = triangles @ matrix.T, normals @ matrix.T
         samples = sample_faces(tess, per_face=250, min_spacing=0.05)
-        unreachable = len(analyse(tess, samples, HeightField(tess.triangles)).groups)
+        field = HeightField(tess.triangles)
+        visibility = analyse(tess, samples, field)
         extent = np.abs(matrix) @ (high - low)
+        size = tuple(round(float(v), 6) for v in extent)
+        axes[up_axis] = {
+            "extent": extent,
+            "hidden": advisor.hidden_faces(visibility),
+            "unreachable_count": len(visibility.groups),
+            "ratio": advisor.thin_wall_ratio(field, size),
+        }
+    hidden_by_axis = {axis: info["hidden"] for axis, info in axes.items()}
+    min_height = min(float(info["extent"][2]) for info in axes.values())
+
+    results = []
+    for up_axis in _UP_AXES:
+        info = axes[up_axis]
+        extent = info["extent"]
+        setups, _, unreachable = advisor.setup_cover(up_axis, hidden_by_axis, settings.workholding)
         for rotate_z in (0, 90):
-            size = extent[[1, 0, 2]] if rotate_z else extent
+            turned = extent[[1, 0, 2]] if rotate_z else extent
+            size = tuple(round(float(v), 6) for v in turned)
+            stock = stock_size(size, settings)
             fits = bool(
-                np.all(size <= np.array(TRAVEL) + 1e-6)
-                and stack_height(size[2], settings, SHORT_STICKOUT) <= SPINDLE_NOSE_MAX + 1e-6
+                np.all(np.array(size) <= np.array(TRAVEL) + 1e-6)
+                and stock[0] <= TRAVEL[0] + 1e-6
+                and stock[1] <= TRAVEL[1] + 1e-6
+                and stack_height(stock[2], settings, SHORT_STICKOUT) <= SPINDLE_NOSE_MAX + 1e-6
             )
+            lowest = abs(size[2] - round(min_height, 6)) <= 2e-6
             results.append({
                 "up_axis": up_axis,
                 "rotate_z": rotate_z,
-                "size": tuple(round(float(v), 6) for v in size),
+                "size": size,
                 "fits": fits,
-                "unreachable_count": unreachable,
+                "unreachable_count": info["unreachable_count"],
+                "setups": setups,
+                "thin_wall_ratio": info["ratio"],
+                "stock": stock,
+                "up_face": up_axis,
+                "down_face": advisor.OPPOSITE[up_axis],
+                "reasons": advisor.reasons(
+                    setups=setups,
+                    unreachable_count=info["unreachable_count"],
+                    height=size[2],
+                    lowest=lowest,
+                    fits=fits,
+                    workholding=settings.workholding,
+                ),
+                "cautions": advisor.cautions(info["ratio"], unreachable),
+                "recommended": False,
             })
-    results.sort(key=lambda r: (not r["fits"], r["unreachable_count"], round(r["size"][2], 4)))
+
+    def band(ratio: float) -> int:
+        return 0 if ratio <= 4 else 1 if ratio <= 8 else 2
+
+    results.sort(key=lambda r: (
+        not r["fits"],
+        r["setups"],
+        r["unreachable_count"],
+        band(r["thin_wall_ratio"]),
+        round(r["size"][2], 4),
+        -round(r["size"][0] * r["size"][1], 4),
+        r["up_axis"] != "+Z",
+        _UP_AXES.index(r["up_axis"]),
+        r["rotate_z"],
+    ))
+    for i, row in enumerate(results):
+        row["recommended"] = bool(i == 0 and row["fits"])
     return results

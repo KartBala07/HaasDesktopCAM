@@ -27,6 +27,15 @@ ER11_MAX_SHANK = 0.276  # inches (7 mm)
 DEFAULT_BREAKTHROUGH = 0.02  # through cuts below stock bottom, plus drill point for drills
 SPOILBOARD_RESERVE = 0.05  # never closer than this to the underside of the spoilboard
 
+# Workholding (DESIGN.md section 10)
+VISE_JAW_GAP = 0.10  # stock between the jaw tops and the part bottom
+MIN_MARGIN = {"board": 0.35, "vise": 0.10}
+MIN_TOP_ALLOWANCE = 0.02
+WORKHOLDING_DEFAULTS = {
+    "board": {"margin_xy": 0.35, "fixture_height": 0.5, "tabs": 4},
+    "vise": {"margin_xy": 0.10, "fixture_height": 1.0, "tabs": 0},
+}
+
 # Dry cutting
 MAX_PECK_FACTOR = 1.0  # peck <= 1.0 x D
 
