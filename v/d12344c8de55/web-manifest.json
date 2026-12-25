@@ -1,0 +1,16 @@
+{
+  "extraWheels": [
+    "cadquery_ocp_novtk_ocp_wasm-7.9.3.1.post202609191800-cp314-cp314-pyemscripten_2026_0_wasm32.whl",
+    "python_multipart-0.0.37-py3-none-any.whl"
+  ],
+  "firstVisitBytes": 46253924,
+  "pyodidePackages": [
+    "numpy",
+    "shapely",
+    "pydantic",
+    "fastapi",
+    "httpx"
+  ],
+  "pyodideVersion": "314.0.8",
+  "workerBytes": 42406047
+}

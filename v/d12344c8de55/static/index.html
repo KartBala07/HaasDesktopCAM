@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <script>
+    (function () {
+      var theme = "dark";
+      try {
+        var saved = localStorage.getItem("haascam.theme");
+        if (saved === "light" || saved === "dark") theme = saved;
+      } catch (err) {}
+      document.documentElement.dataset.theme = theme;
+      var meta = document.querySelector('meta[name="color-scheme"]');
+      if (meta) meta.setAttribute("content", theme);
+    })();
+  </script>
+  <title>Haas Desktop Mill CAM</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./static/css/app.css">
+  <link rel="stylesheet" href="./static/css/panels.css">
+  <link rel="stylesheet" href="./static/css/guides.css">
+  <link rel="stylesheet" href="./static/css/advisor.css">
+  <link rel="stylesheet" href="./static/css/start.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./static/vendor/three/three.module.js",
+        "three/addons/controls/OrbitControls.js": "./static/vendor/three/OrbitControls.js"
+      }
+    }
+  </script>
+  <script type="module" src="./static/js/main.js"></script>
+</head>
+<body>
+  <div id="app" class="app">
+    <header class="topbar">
+      <h1>Haas Desktop Mill CAM</h1>
+      <div id="current-file" class="current-file"></div>
+      <div class="topbar-right">
+        <div id="ai-status" class="ai-status" role="status"></div>
+        <label class="job-switch"><span class="sr-only">Job</span><select id="job-select"></select></label>
+        <button type="button" id="new-part">New part</button>
+        <button type="button" id="open-tools">Tool library</button>
+        <button type="button" id="open-guides" aria-expanded="false" aria-controls="guides">Guides</button>
+        <button type="button" id="theme-toggle"></button>
+      </div>
+    </header>
+
+    <div class="shell">
+      <main id="empty" class="empty" hidden>
+        <p class="site-footer">Independent tool. Not affiliated with or endorsed by Haas Automation, Inc.</p>
+      </main>
+
+      <main id="workspace" class="workspace" hidden>
+        <section id="viewer" class="viewer" aria-label="3D view"></section>
+        <section class="work" aria-label="Work panel">
+          <div id="tabs" class="tabs" role="tablist" aria-label="Steps"></div>
+          <div id="banner" class="banner" role="alert" hidden></div>
+          <div id="progress" class="progress" aria-live="polite" hidden></div>
+          <div class="work-body">
+            <div id="panel" class="panel" role="tabpanel" tabindex="-1"></div>
+            <div id="findings" class="drawer" hidden></div>
+          </div>
+          <div id="ask"></div>
+          <div id="status-strip" class="status-strip"></div>
+        </section>
+      </main>
+
+      <aside id="guides" class="guides" aria-label="Guides" hidden></aside>
+    </div>
+    <noscript><p>This tool needs JavaScript.</p></noscript>
+  </div>
+  <dialog id="tools-dialog" class="tools-dialog" aria-labelledby="tools-title"></dialog>
+  <div id="print-root"></div>
+</body>
+</html>

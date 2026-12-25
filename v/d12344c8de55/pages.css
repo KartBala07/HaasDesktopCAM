@@ -1,0 +1,249 @@
+/* Web version: start-up gate, the notice bar and the notices page.
+   Same layered surfaces and tokens as the app (app.css). */
+
+.web-gate {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  overflow: auto;
+  background: var(--bg) radial-gradient(1100px 380px at 50% -12%, rgb(255 255 255 / 0.035), transparent 70%);
+  color: var(--text);
+}
+
+.web-gate-card {
+  width: 100%;
+  max-width: 460px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 24px;
+  background: var(--card);
+  border: 1px solid var(--edge);
+  border-radius: var(--r-card, 14px);
+  box-shadow: var(--lift, 0 10px 24px -14px rgb(0 0 0 / 0.8));
+}
+
+.web-gate-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  color: var(--text);
+  font-family: var(--font-head);
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.web-gate-title::before {
+  content: "";
+  width: 16px;
+  height: 16px;
+  flex: none;
+  border-radius: 5px;
+  background: linear-gradient(180deg, #e31837, #b0001e);
+  box-shadow: 0 2px 8px rgb(227 24 55 / 0.35);
+}
+
+.web-gate-stage {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.web-progress {
+  height: 8px;
+  overflow: hidden;
+  background: var(--well, #0f1012);
+  border: 1px solid var(--edge);
+  border-radius: var(--r-pill, 999px);
+  box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.25);
+}
+
+.web-progress-bar {
+  height: 100%;
+  width: 0;
+  border-radius: inherit;
+  background: var(--accent);
+  transition: width var(--dur, 160ms) var(--ease, cubic-bezier(0.2, 0.8, 0.2, 1));
+}
+
+.web-gate-bytes {
+  font-family: var(--mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.web-gate-size,
+.web-gate-local,
+.web-gate-error-detail {
+  font-size: 12px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.web-gate-error-detail {
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.web-gate-error-text {
+  color: var(--danger);
+  background: var(--danger-soft);
+  border-left: 4px solid var(--danger);
+  border-radius: 6px;
+  padding: 6px 10px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.web-gate-retry {
+  align-self: flex-start;
+}
+
+.web-notice {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 10px;
+  padding: 5px 14px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--rule-soft);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.web-notice a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 0 2px;
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.web-persist-error {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 1100;
+  padding: 9px 14px;
+  background: var(--danger-soft);
+  border-top: 3px solid var(--danger);
+  color: var(--text);
+  font-size: 14px;
+}
+
+/* notices.html */
+
+body.notices-page {
+  height: auto;
+  min-height: 100%;
+  overflow: auto;
+  background: var(--bg) radial-gradient(1100px 380px at 50% -12%, rgb(255 255 255 / 0.035), transparent 70%);
+  color: var(--text);
+}
+
+.notices-page main {
+  max-width: 920px;
+  margin: 0 auto;
+  padding: 28px 16px 48px;
+}
+
+.notices-page h1 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-family: var(--font-head);
+  font-size: 17px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  margin-bottom: 10px;
+}
+
+.notices-page h1::before {
+  content: "";
+  width: 16px;
+  height: 16px;
+  flex: none;
+  border-radius: 5px;
+  background: linear-gradient(180deg, #e31837, #b0001e);
+}
+
+.notices-page p,
+.notices-page li {
+  font-size: 14px;
+}
+
+.notices-page .back {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  margin-bottom: 16px;
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.notices-page table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  margin-top: 14px;
+  background: var(--card);
+  border: 1px solid var(--edge);
+  border-radius: var(--r-block, 10px);
+  box-shadow: var(--lift, 0 10px 24px -14px rgb(0 0 0 / 0.8));
+  overflow: hidden;
+}
+
+.notices-page th,
+.notices-page td {
+  text-align: left;
+  vertical-align: top;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--rule-soft);
+  overflow-wrap: anywhere;
+}
+
+.notices-page tbody tr:last-child td,
+.notices-page tbody tr:last-child th { border-bottom: 0; }
+
+.notices-page th {
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--muted);
+  border-bottom-color: var(--edge);
+}
+
+.notices-page a {
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  padding: 3px 0;
+}
+
+@media (max-width: 599px) {
+  .notices-page main { padding: 20px 12px 40px; }
+  .notices-page th,
+  .notices-page td { padding: 6px 5px; font-size: 12px; }
+}
+
+@media (pointer: coarse), (max-width: 599px) {
+  .web-gate-retry,
+  .web-notice a,
+  .notices-page .back,
+  .notices-page a { min-height: 44px; }
+}
