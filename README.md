@@ -1,0 +1,120 @@
+# Haas Desktop Mill CAM
+
+Upload a `.step` or `.stp` part and get Haas-formatted G-code for a Haas Desktop Mill
+(3-axis, X 6 in, Y 10 in, Z 3 in, manual tool changes) cutting machinable wax, acetal, HDPE,
+acrylic or ABS.
+
+It runs a preflight check, recognises features, plans operations, posts one combined program
+or one program per tool, checks the finished G-code text, and writes a tool setup and touch-off
+sheet and a printable report.
+
+**This software can be wrong. A clean check does not make a program safe. Follow the first-run
+procedure below, with your instructor or shop lead if this is a shared machine.**
+
+## Run
+
+```
+uv run python -m haascam
+```
+
+Then open http://127.0.0.1:8765. The server listens on this computer only and has no accounts.
+Jobs and the tool library are kept in `data/`. Sample parts are in `samples/`
+(`uv run python -m haascam.samples` rebuilds them). Tests: `uv run pytest`.
+
+## Connect Claude (optional)
+
+```
+ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
+```
+
+Restart the app afterwards. The app never asks for, stores or logs a key. Claude calls cost
+money; the job's execution log shows each call, its tokens and an estimated cost.
+
+Without credentials everything still works in **rules mode**: fixed rules plan the job, text is
+generated from the job data, and no model is called. The app says so.
+
+Optional environment variables: `HAASCAM_SONNET_MODEL`, `HAASCAM_HAIKU_MODEL`,
+`HAASCAM_SONNET_EFFORT` (default `medium`), `HAASCAM_HAIKU_EFFORT` (default `low`),
+`HAASCAM_DATA` (data folder).
+
+## What the AI can and cannot do
+
+It can summarise the part, reinterpret features that geometry marked as ambiguous, choose the
+operation order, tools and cutting values, audit the program, suggest repairs, reword the setup
+sheet and answer questions.
+
+It cannot write G-code, raise the spindle or feed limits, remove or downgrade a finding from
+the software checker, override the export block, or change a job by answering a question.
+Its choices are ids and numbers that ordinary code checks and clamps. Its text is shown in the
+app and report but never placed in a program.
+
+What is sent to the Claude API: feature measurements, STEP header text and file name, tool
+library data, settings, the generated G-code (long runs shortened) and your questions. The STEP
+file and mesh are not sent.
+
+## Which model does what
+
+| Task | Runs on |
+|---|---|
+| STEP metadata and unit summary, G-code syntax review, setup sheet wording | Haiku |
+| Simple shop-floor questions | Haiku |
+| Questions about changing speeds, feeds or depths, collisions, crashes, alarms | Sonnet |
+| Geometry review with nothing ambiguous, no undercuts, 12 features or fewer | Haiku |
+| Any other geometry review | Sonnet |
+| Machining strategy, G-code audit, resolving findings | Sonnet |
+
+A Haiku task that fails or reports low confidence is tried once on Sonnet. A failed Sonnet task
+falls back to rules, never to Haiku. The log records what actually ran: `sonnet`, `haiku` or
+`rules`. If a Sonnet request is declined, the API may serve it with a fallback model; the log
+shows the model name the API reported.
+
+## Limits enforced
+
+- Travel X 6.00, Y 10.00, Z 3.00 in. Z also has to fit the spindle-nose-to-table height (about
+  3.2 in) with the tool stickout and fixture, so a part near 3 in tall cannot be machined.
+- Spindle 1500 to 15000 RPM. Feed at most 140 in/min.
+- ER11 collet: shank at most 7 mm (0.276 in). One tool at a time, changed by hand. No coolant.
+- Errors block export and have no override. Warnings must be acknowledged.
+
+## Control settings to check
+
+These come from the Haas NGC manual for the **full-size mills**. Confirm each one on your
+Desktop Mill before relying on it.
+
+| Setting | Needed | Why | Status |
+|---|---|---|---|
+| 9 Dimensioning | Match the program: INCH for G20, METRIC for G21 | The control alarms on a mismatch | From the NGC manual, confirm on the Desktop Mill |
+| 15 H and T code agreement | May be ON | Programs always use H equal to T (alarm 332 otherwise) | From the NGC manual, confirm on the Desktop Mill |
+| 113 Tool change method | Manual | `M06` then stops and prompts for the tool | From the NGC manual, confirm on the Desktop Mill |
+
+If the machine alarms on `M06`, turn off "emit M06" in the job settings. The program still
+stops with `M00` for each tool change.
+
+Warm the spindle up after it has been idle, following your machine's own manual.
+
+## First run of any program
+
+1. Check the report: every finding, the unmachined list, stock size and fixture height.
+2. Set up and touch off each tool as the setup sheet says. Set H equal to T.
+3. Simulate the program in Graphics on the control.
+4. Dry run above the part: raise the work offset (or remove the stock) so nothing can cut,
+   keep your hand near feed hold, and watch every move. Restore the offset afterwards.
+5. Cut wax first. Only then cut the real material, with rapids and feed overrides turned down.
+
+Stop the machine and ask for help after any crash, alarm, smoke or broken tool. Never bypass a
+door interlock or an alarm.
+
+## Known limitations
+
+- 3-axis from +Z only, one setup. Undercuts and side holes are flagged, not machined.
+- No automatic second side, no tapping, no threads, no engraving.
+- With the default tools the outside outline can be cut on parts up to about 0.96 in thick
+  (T19, the long-reach 1/4 in end mill). Thicker parts, and deep small holes, are listed as not
+  machined.
+- Cutting values are conservative starting points, not proven on your machine.
+- The checker is a software simulation on a grid. It knows nothing about your vise, clamps,
+  tool holder position errors or a wrong touch-off.
+- After you edit operations, the AI audit is not re-run; earlier AI points then need your
+  acknowledgement.
+- Jobs are kept until you delete their folders in `data/jobs/`.
+- Single user on one computer.
