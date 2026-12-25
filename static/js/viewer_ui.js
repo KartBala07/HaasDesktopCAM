@@ -28,7 +28,7 @@ export function createViewerUI(host, { toolByNumber, onLine }) {
       h("button", { type: "button", onclick: () => viewer.view(name) }, name[0].toUpperCase() + name.slice(1))),
     h("button", { type: "button", onclick: () => viewer.fit() }, "Fit"));
 
-  const legend = h("details", { class: "viewer-legend", open: window.innerWidth >= 1200 },
+  const legend = h("details", { class: "viewer-legend", open: window.innerWidth >= 700 },
     h("summary", null, "Show"),
     LEGEND.map(([key, text]) =>
       h("label", { title: key === "envelope" ? "Machine travel, drawn centred on the stock" : null },
