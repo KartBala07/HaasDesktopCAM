@@ -25,14 +25,20 @@ sys.path.insert(0, str(ROOT))
 import cadquery as cq  # noqa: E402
 import uvicorn  # noqa: E402
 from fastapi import FastAPI, Form, HTTPException, Request, UploadFile  # noqa: E402
-from fastapi.responses import FileResponse, HTMLResponse, Response  # noqa: E402
+from fastapi.exceptions import RequestValidationError  # noqa: E402
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response  # noqa: E402
 from fastapi.staticfiles import StaticFiles  # noqa: E402
+from pydantic import BaseModel, Field  # noqa: E402
 
+from haascam import machine  # noqa: E402
+from haascam.geometry import advisor  # noqa: E402
+from haascam.geometry.preflight import SHORT_STICKOUT, stack_height  # noqa: E402
 from haascam.models import (  # noqa: E402
     AgentTask, Calibration, CheckResult, Feature, Finding, JobSettings, Mesh, Operation,
     PartModel, Plan, Program, Segment, SetupStep, Tool, Unmachined, Validation,
 )
 from haascam.samples import SAMPLES  # noqa: E402
+from haascam.stock import stock_plan, stock_size  # noqa: E402
 from haascam.tools import default_tools  # noqa: E402
 
 STATIC = ROOT / "haascam" / "static"
@@ -587,6 +593,24 @@ app = FastAPI()
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 
+class StockPlanRequest(BaseModel):
+    size: list[float] = Field(min_length=3, max_length=3)
+    settings: JobSettings | None = None
+
+
+def _validation_sentence(errors) -> str:
+    parts = []
+    for item in errors[:5]:
+        where = ".".join(str(p) for p in item.get("loc", ()) if p not in ("body", "query", "path"))
+        parts.append(f"{where}: {item.get('msg')}" if where else str(item.get("msg")))
+    return "Invalid request. " + "; ".join(parts) + "."
+
+
+@app.exception_handler(RequestValidationError)
+async def bad_request(request: Request, exc: RequestValidationError):
+    return JSONResponse({"detail": _validation_sentence(exc.errors())}, status_code=422)
+
+
 @app.get("/")
 def index():
     return FileResponse(STATIC / "index.html")
@@ -596,7 +620,17 @@ def index():
 def health():
     return {"ai_available": AI, "ai_detail": "Using ANTHROPIC_API_KEY." if AI else "No API key found.",
             "models": {"sonnet": "claude-sonnet-5-6", "haiku": "claude-haiku-5-5"},
-            "limits": {"x": 6, "y": 10, "z": 3, "rpm_min": 1500, "rpm_max": 15000, "feed_max": 140, "nose_to_table": 3.25}}
+            "limits": {"x": 6, "y": 10, "z": 3, "rpm_min": 1500, "rpm_max": 15000, "feed_max": 140, "nose_to_table": 3.25},
+            "workholding_defaults": machine.WORKHOLDING_DEFAULTS}
+
+
+@app.post("/api/stock-plan")
+def make_stock_plan(body: StockPlanRequest):
+    settings = body.settings if body.settings is not None else JobSettings.model_validate({})
+    try:
+        return stock_plan(tuple(body.size), settings)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
 
 
 @app.get("/api/samples")
@@ -638,11 +672,93 @@ def patch(job_id: str, settings: JobSettings):
     return view(job_id)
 
 
+@app.get("/api/jobs/{job_id}/stock-plan")
+def job_stock_plan(job_id: str):
+    job = JOBS.get(job_id)
+    if not job:
+        raise HTTPException(404, "That job no longer exists.")
+    if status_of(job) in ("failed", "analyzing"):
+        raise HTTPException(409, "The part has not been analyzed yet.")
+    return stock_plan(part_for(job).size, job["settings"])
+
+
+UP_AXES = ("+Z", "-Z", "+X", "-X", "+Y", "-Y")
+ORIENT_EXTENT = {"+Z": (0, 1, 2), "-Z": (0, 1, 2), "+X": (2, 1, 0), "-X": (2, 1, 0), "+Y": (0, 2, 1), "-Y": (0, 2, 1)}
+ORIENT_HIDDEN = {"+Z": set(), "-Z": {1}, "+X": {2, 3}, "-X": {2, 3}, "+Y": {4}, "-Y": {4, 5}}
+ORIENT_UNREACHABLE = {"+Z": 0, "-Z": 1, "+X": 2, "-X": 2, "+Y": 2, "-Y": 2}
+ORIENT_RATIO = {"+Z": 0.0, "-Z": 0.0, "+X": 6.0, "-X": 6.0, "+Y": 4.0, "-Y": 4.0}
+
+
+def fits_machine(size, block, settings: JobSettings) -> bool:
+    return bool(
+        all(s <= t + 1e-6 for s, t in zip(size, machine.TRAVEL))
+        and block[0] <= machine.TRAVEL[0] + 1e-6
+        and block[1] <= machine.TRAVEL[1] + 1e-6
+        and stack_height(block[2], settings, SHORT_STICKOUT) <= machine.SPINDLE_NOSE_MAX + 1e-6
+    )
+
+
+def orientation_rows(size, settings: JobSettings) -> list[dict]:
+    extents = {axis: tuple(round(size[i], 6) for i in ORIENT_EXTENT[axis]) for axis in UP_AXES}
+    min_height = min(extent[2] for extent in extents.values())
+    rows = []
+    for axis in UP_AXES:
+        extent = extents[axis]
+        setups, _, _ = advisor.setup_cover(axis, ORIENT_HIDDEN, settings.workholding)
+        ratio = ORIENT_RATIO[axis]
+        for rotate_z in (0, 90):
+            turned = (extent[1], extent[0], extent[2]) if rotate_z else extent
+            block = stock_size(turned, settings)
+            fits = fits_machine(turned, block, settings)
+            lowest = abs(turned[2] - round(min_height, 6)) <= 2e-6
+            rows.append({
+                "up_axis": axis,
+                "rotate_z": rotate_z,
+                "size": turned,
+                "fits": fits,
+                "unreachable_count": ORIENT_UNREACHABLE[axis],
+                "setups": setups,
+                "thin_wall_ratio": ratio,
+                "stock": block,
+                "up_face": axis,
+                "down_face": advisor.OPPOSITE[axis],
+                "reasons": advisor.reasons(
+                    setups=setups,
+                    unreachable_count=ORIENT_UNREACHABLE[axis],
+                    height=turned[2],
+                    lowest=lowest,
+                    fits=fits,
+                    workholding=settings.workholding,
+                ),
+                "cautions": advisor.cautions(ratio, set()),
+                "recommended": False,
+            })
+
+    def band(value: float) -> int:
+        return 0 if value <= 4 else 1 if value <= 8 else 2
+
+    rows.sort(key=lambda r: (
+        not r["fits"],
+        r["setups"],
+        r["unreachable_count"],
+        band(r["thin_wall_ratio"]),
+        round(r["size"][2], 4),
+        -round(r["size"][0] * r["size"][1], 4),
+        r["up_axis"] != "+Z",
+        UP_AXES.index(r["up_axis"]),
+        r["rotate_z"],
+    ))
+    for i, row in enumerate(rows):
+        row["recommended"] = bool(i == 0 and row["fits"])
+    return rows
+
+
 @app.get("/api/jobs/{job_id}/orientations")
 def orientations(job_id: str):
-    return [{"up_axis": "+Z", "rotate_z": 0, "size": [3, 2, 0.5], "fits": True, "unreachable_count": 0},
-            {"up_axis": "+Z", "rotate_z": 90, "size": [2, 3, 0.5], "fits": True, "unreachable_count": 0},
-            {"up_axis": "+X", "rotate_z": 0, "size": [0.5, 2, 3], "fits": False, "unreachable_count": 4}]
+    job = JOBS.get(job_id)
+    if not job:
+        raise HTTPException(404, "That job no longer exists.")
+    return orientation_rows(part_for(job).size, job["settings"])
 
 
 @app.get("/api/jobs/{job_id}/mesh")

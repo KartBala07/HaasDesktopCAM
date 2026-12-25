@@ -178,6 +178,33 @@ def test_every_local_link_in_index_exists_and_is_versioned(build, site):
         assert (out / local_target).resolve().is_file(), target
 
 
+def test_fonts_are_in_the_built_site_and_in_notices(site):
+    out = site["out"]
+    version = site["version"]
+    fonts = out / "v" / version / "static" / "fonts"
+    for name in (
+        "archivo-var.woff2",
+        "geist-var.woff2",
+        "geist-mono-var.woff2",
+        "OFL-Archivo.txt",
+        "OFL-Geist.txt",
+        "OFL-GeistMono.txt",
+    ):
+        assert (fonts / name).is_file(), name
+    notices = (out / "notices.html").read_text(encoding="utf-8")
+    for name, source in (
+        ("Archivo", "https://github.com/Omnibus-Type/Archivo"),
+        ("Geist", "https://github.com/vercel/geist-font"),
+        ("Geist Mono", "https://github.com/vercel/geist-font"),
+    ):
+        assert name in notices
+        assert source in notices
+    assert notices.count("OFL-1.1") >= 3
+    css = (out / "v" / version / "static" / "css" / "app.css").read_text(encoding="utf-8")
+    for face in ("../fonts/archivo-var.woff2", "../fonts/geist-var.woff2", "../fonts/geist-mono-var.woff2"):
+        assert face in css
+
+
 def test_notices_page_styles_are_versioned_and_exist(site):
     out = site["out"]
     version = site["version"]

@@ -415,6 +415,9 @@ def notices_html(lock: dict, cache_dir: Path, static_dir: Path, version: str) ->
             _three_license(static_dir),
             "https://github.com/mrdoob/three.js",
         ),
+        ("Archivo", "variable", "OFL-1.1", "https://github.com/Omnibus-Type/Archivo"),
+        ("Geist", "variable", "OFL-1.1", "https://github.com/vercel/geist-font"),
+        ("Geist Mono", "variable", "OFL-1.1", "https://github.com/vercel/geist-font"),
     ]
     for name, meta in sorted(wheels, key=lambda item: (item[1]["name"].casefold(), item[0])):
         if name == ocp_name:

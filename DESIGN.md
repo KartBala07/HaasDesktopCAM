@@ -330,22 +330,24 @@ Sources: [Haas UK Desktop Mill page](https://www.haas.co.uk/desktop-mill/), Haas
 
 **Guides.** `static/js/guides.js` exports `createGuides(root, {button, getJob}) -> {open(tab), close(), update()}`, tabs `website` and `machine`, checks kept in `localStorage`. `static/js/glossary.js` exports `term(key, text?)`, an accessible inline tooltip.
 
-**Branding.** Haas-inspired colours only. Never the Haas logo, wordmark artwork or web fonts, and always the line "Independent tool. Not affiliated with or endorsed by Haas Automation, Inc."
+**Branding.** Haas-inspired colours only. Never the Haas logo or wordmark artwork. Self-hosted fonts under an open licence (Archivo, Geist, Geist Mono; SIL OFL-1.1) are fine; Haas's own web fonts are not used. Always the line "Independent tool. Not affiliated with or endorsed by Haas Automation, Inc."
 
-## 11. Visual system (surfaces, type, motion)
+## 11. Visual system (setup sheet)
 
-Written for this app from general layered-card design ideas. No code, values or assets from other products.
+Written for this app from machinist's setup-sheet and machine-control references. No code, values or assets from other products.
 
-**Layers, back to front:** ground (`--bg`, with a very faint light at the top) -> card (`--card`, raised) -> nested block (`--card-2`) or well (`--well`, sunk: inputs, tracks, code, readouts) -> float (`--float`: viewer toolbars, tooltips, dialogs). Depth comes from a soft shadow and a light top edge (`--lift`, `--lift-float`), not from outlines. A hairline (`--rule-soft`) only separates rows inside one card.
+**Surfaces:** page `--bg`; work panel `--panel`; inputs, code, tracks and readouts `--well`. Flat: a section is a heading plus content separated from what follows by a 1px `--rule` hairline, never a boxed card and never a box inside a box. The only shadow is `--lift-float`, on true overlays (dialog, tooltip, viewer toolbars). No gradients. Radius: `--r-control: 3px` for controls, `--r-float: 4px` for overlays, nothing else; no pills. Counts and statuses are plain text or a square-cornered `.tag`/`.state`, always with icon or word.
 
-**Tokens** (app.css, both themes): `--card-2`, `--well`, `--float`, `--edge`, `--lift`, `--lift-float`, `--r-card: 14px`, `--r-block: 10px`, `--r-control: 8px`, `--r-pill: 999px`, `--gap: 12px`, `--pad-card: 16px`, `--dur: 160ms`, `--dur-in: 260ms`, `--ease: cubic-bezier(.2,.8,.2,1)`. `--radius` stays as an alias of `--r-control`.
+**Tokens** (app.css, both themes): `--bg`, `--panel`, `--well`, `--text`, `--muted`, `--control-border`, `--accent`, `--accent-text`, `--danger`, `--warn`, `--ok`, `--focus`, hairlines `--rule` and `--rule-soft`; spacing `--s1`..`--s7` (4, 8, 12, 16, 24, 32, 48); type scale `--t-12`, `--t-13`, `--t-14`, `--t-16`, `--t-20`, `--t-28`, `--t-40`; radii `--r-control`, `--r-float`; motion `--dur: 160ms`, `--dur-in: 180ms`, `--ease`; `--lift: none` and one `--lift-float`. Legacy names stay defined and map to the new values: `--card` and `--surface` to `--panel`, `--card-2` to a faint panel tint, `--r-card`, `--r-block` and `--r-pill` to at most 3px, `--edge` to `--rule`; old cards therefore flatten before their screens are restyled.
 
-**Shared classes** (app.css): `.card` (raised surface, `--pad-card`), `.card-head` (title left, status or action right), `.card-title`, `.card-sub`, `.pill` (small rounded status or count; `.pill.is-ok/.is-warn/.is-error`, always icon or word, never colour alone), `.stat` with `.stat-value` (mono, 22 to 30px) and `.stat-label`, `.seg-switch` (pill segmented control).
+**Fonts.** Self-hosted @font-face with `font-display: swap` and system fallbacks: Archivo (`--font-head`, wght 500-800, wdth 100-125, used at 112%, 600-700, sentence case, no uppercase except literal codes), Geist (`--font-body`, 100-900), Geist Mono (`--mono`, G-code, coordinates, measurements, filenames, step numbers; tabular figures, numbers right-aligned in tables).
 
-**Type.** One lead per card: the number or verdict the operator needs. Condensed uppercase only for the app title, card titles, step tabs and the primary button. Field labels and table heads are sentence case, 12px, muted. Body 14px. Nothing below 12px.
+**Shared classes** (app.css): `.sheet-section` (top hairline, no box), `.sheet-head` (heading left, status or action right, baseline-aligned), `.tag` (square-cornered small label), buttons (default 1px border flat; `.primary` accent fill; `.link`; `.danger`), inputs and selects (well fill, control border, 3px radius), `.seg-switch` (joined square segments; selected is an inverted text-colour fill, not red and no dot), `.state` (icon + word), `.tier` (plain text label) and `.loading`/`.skeleton` (static ruled placeholder lines, `aria-hidden`, with a text status).
 
-**Colour.** Red means brand or the one main action: a view has at most one filled red button. Selected controls are a raised neutral pill with a red mark, not a red fill. Links in running text are the text colour with an underline. Errors use `--danger` with icon and word.
+**Frame.** Header `.topbar` is `--panel` with a bottom hairline; wordmark is Archivo sentence case; the current file is mono and truncated with an ellipsis; AI status is quiet text with a small neutral mark, while "Server unreachable" is an error with icon and word. On phones it is one row (max 56px): short wordmark or file name, job select, and an overflow menu with New part, Tool library, Guides, theme and the AI status (button with aria-expanded/aria-controls; Escape and outside click close, focus returns). Step tabs `.tabs` are a flat row on the panel with a hairline underneath; the current step is text colour, 600 weight and a 2px underline in text colour; a done step shows a small ok check and the number is mono and muted. Status strip, ask box, banner, progress list, viewer toolbars and scrub bar and the dialog frame use the same flat ruled system, and the viewer play button is neutral.
 
-**Motion.** Only opacity and transform (plus colour on hover), 260ms at most, no loops except real progress. `prefers-reduced-motion` turns it off. Cards never move after they arrive.
+**Colour.** Red is the one main action per view: the only red fill is `.primary` when enabled (Export). Selected states use text colour (underline, left bar or inverted fill), not red. Errors use `--danger` with icon and word.
+
+**Motion.** Only opacity, transform and colour, 200ms or less, ease-out; no hover lift, no loops except real progress. `prefers-reduced-motion` turns it off.
 
 **Never traded for looks:** contrast at least 4.5:1, visible focus ring, 44px touch targets on phones, safety warnings, blocked-export reasons, and the labels, ids and classes the tests use.

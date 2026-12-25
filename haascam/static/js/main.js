@@ -30,6 +30,46 @@ const $ = (id) => document.getElementById(id);
 
 initTheme($("theme-toggle"));
 
+// ---------------- header overflow menu ----------------
+
+const topbar = document.querySelector(".topbar");
+const menuButton = $("topbar-more");
+const topbarMenu = $("topbar-menu");
+let menuOpen = false;
+
+function setMenu(open, { returnFocus = false } = {}) {
+  if (!menuButton || !topbarMenu || menuOpen === open) return;
+  menuOpen = open;
+  topbar?.classList.toggle("is-menu-open", open);
+  menuButton.setAttribute("aria-expanded", String(open));
+  if (open) {
+    topbarMenu.querySelector("button:not(:disabled)")?.focus({ preventScroll: true });
+  } else if (returnFocus) {
+    const active = document.activeElement;
+    if (!active || active === document.body || active === menuButton || topbarMenu.contains(active)) {
+      menuButton.focus({ preventScroll: true });
+    }
+  }
+}
+
+menuButton?.addEventListener("click", () => setMenu(!menuOpen));
+topbarMenu?.addEventListener("click", (e) => {
+  if (menuOpen && e.target.closest("button")) setMenu(false, { returnFocus: true });
+});
+document.addEventListener("keydown", (e) => {
+  if (!menuOpen || e.key !== "Escape") return;
+  e.preventDefault();
+  setMenu(false, { returnFocus: true });
+});
+document.addEventListener("pointerdown", (e) => {
+  if (!menuOpen) return;
+  if (topbarMenu.contains(e.target) || menuButton.contains(e.target)) return;
+  setMenu(false, { returnFocus: true });
+});
+window.matchMedia?.("(min-width: 861px)").addEventListener?.("change", (e) => {
+  if (e.matches) setMenu(false);
+});
+
 const actions = {};
 const ctx = { actions };
 let panels = null;
@@ -187,6 +227,17 @@ function renderStrip() {
 
 const keepEdits = (e) => e.preventDefault();
 
+function loadingPanel() {
+  const status = h("p", { class: "loading-status", role: "status" }, "Loading job...");
+  const line = (width) => h("span", { class: `skeleton-line skeleton-${width}` });
+  const skeleton = h("div", { class: "skeleton", "aria-hidden": "true" },
+    h("div", { class: "skeleton-row" }, line("head")),
+    h("div", { class: "skeleton-row" }, line("wide"), line("mid")),
+    h("div", { class: "skeleton-row" }, line("mid"), line("narrow")),
+    h("div", { class: "skeleton-row" }, line("wide"), line("short")));
+  return h("div", { class: "loading" }, status, skeleton);
+}
+
 function render() {
   // ask before leaving only while there is something to lose
   if (opsDirty() || settingsDirty()) window.addEventListener("beforeunload", keepEdits);
@@ -233,7 +284,8 @@ function render() {
   if (state.job) {
     view.update();
     if (swapped) view.shown?.();
-  } else clear(panel).append(h("p", { class: "muted pad" }, state.error ? "" : "Loading job..."));
+  } else if (state.error) clear(panel);
+  else clear(panel).append(loadingPanel());
 
   const banner = $("banner");
   const message = state.error || state.notice;

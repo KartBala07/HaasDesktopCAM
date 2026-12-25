@@ -49,7 +49,7 @@ export function createViewerUI(host, { toolByNumber, onLine }) {
   const toolSelect = h("select", { "aria-label": "Show toolpath for tool", onchange: () => viewer.setToolFilter(toolSelect.value === "" ? null : Number(toolSelect.value)) });
   const speed = h("select", { "aria-label": "Playback speed" }, DURATIONS.map(([v, t]) => h("option", { value: v }, t)));
   speed.value = "45";
-  const readout = h("output", { class: "viewer-readout mono" });
+  const readout = h("output", { class: "viewer-readout" });
   const scrub = h("div", { class: "viewer-scrub", hidden: true },
     h("div", { class: "row" }, playButton, slider, speed, toolSelect),
     readout);
@@ -87,6 +87,7 @@ export function createViewerUI(host, { toolByNumber, onLine }) {
     lastInfo = info;
     slider.value = String(Math.round((info.distance / (info.total || 1)) * STEPS));
     const [x, y, z] = info.at;
+    readout.classList.add("mono");
     readout.textContent = `T${info.tool}  X ${fix(x)}  Y ${fix(y)}  Z ${fix(z)}  ${info.kind}  line ${info.line}`;
   };
 
@@ -138,6 +139,7 @@ export function createViewerUI(host, { toolByNumber, onLine }) {
         }));
       scrub.hidden = !viewer.path;
       slider.value = String(STEPS);
+      readout.classList.remove("mono");
       readout.textContent = viewer.path ? "Drag the slider or click a G-code line to move the tool." : "";
     },
     clearToolpath() {
