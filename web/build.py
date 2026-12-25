@@ -30,6 +30,8 @@ ZIP_DATE = (2026, 1, 1, 0, 0, 0)
 IMPORTMAP_MARKER = '<script type="importmap">'
 HEADER_END_MARKER = "</header>"
 HEAD_END_MARKER = "</head>"
+VERSION_LENGTH = 12
+PLACEHOLDER_VERSION = "0" * VERSION_LENGTH
 PAGE_TITLE = "Haas Desktop Mill CAM"
 PAGE_DESCRIPTION = (
     "Turn a STEP file into G-code for a Haas Desktop Mill. "
@@ -178,9 +180,45 @@ def app_zip_bytes(root: Path = ROOT) -> bytes:
     return buffer.getvalue()
 
 
-def build_index(template: str) -> str:
+def static_files(static_dir: Path) -> dict[str, bytes]:
+    """Every file under the static folder, keyed by its site-relative path."""
+    static_dir = Path(static_dir)
+    files: dict[str, bytes] = {}
+    for path in sorted(static_dir.rglob("*")):
+        if not path.is_file():
+            continue
+        rel = path.relative_to(static_dir)
+        if "__pycache__" in rel.parts or path.suffix == ".pyc" or path.name == ".DS_Store":
+            continue
+        files[f"static/{rel.as_posix()}"] = path.read_bytes()
+    return files
+
+
+def compute_version(files: dict[str, bytes]) -> str:
+    """First 12 hex of sha256 over the sorted (relative path, bytes) of the app files."""
+    digest = hashlib.sha256()
+    for rel in sorted(files):
+        data = files[rel]
+        digest.update(rel.encode("utf-8"))
+        digest.update(b"\0")
+        digest.update(len(data).to_bytes(8, "big"))
+        digest.update(data)
+    return digest.hexdigest()[:VERSION_LENGTH]
+
+
+def build_index(template: str, version: str) -> str:
     """Put pages.css and bridge.js before the app module, the notice under the header,
-    and the link-preview metadata at the end of the head."""
+    the link-preview metadata at the end of the head and every app file under v/<version>/."""
+    tag = re.search(r"<html\b[^>]*>", template, flags=re.IGNORECASE)
+    if not tag:
+        raise BuildError("haascam/static/index.html has no <html> tag.")
+    html_tag = tag.group(0)
+    if "data-web-version" not in html_tag:
+        if html_tag.endswith("/>"):
+            new_tag = html_tag[:-2] + f' data-web-version="{version}"/>'
+        else:
+            new_tag = html_tag[:-1] + f' data-web-version="{version}">'
+        template = template[: tag.start()] + new_tag + template[tag.end() :]
     if template.count(IMPORTMAP_MARKER) != 1:
         raise BuildError(
             "haascam/static/index.html has no single importmap script tag to insert the web files before."
@@ -193,10 +231,20 @@ def build_index(template: str) -> str:
         raise BuildError(
             "haascam/static/index.html has no single </head> to insert the link-preview metadata before."
         )
+    prefix = f"v/{version}/"
+    before, importmap = template.split(IMPORTMAP_MARKER, 1)
+    importmap, after = importmap.split("</script>", 1)
+    template = (
+        before.replace("./static/", f"{prefix}static/")
+        + IMPORTMAP_MARKER
+        + importmap.replace("./static/", f"./{prefix}static/")
+        + "</script>"
+        + after.replace("./static/", f"{prefix}static/")
+    )
     inserted = template.replace(
         IMPORTMAP_MARKER,
-        '<link rel="stylesheet" href="pages.css">\n  <script src="bridge.js"></script>\n  '
-        + IMPORTMAP_MARKER,
+        f'<link rel="stylesheet" href="{prefix}pages.css">\n'
+        f'  <script src="{prefix}bridge.js"></script>\n  ' + IMPORTMAP_MARKER,
         1,
     )
     notice = (
@@ -326,8 +374,9 @@ def _three_license(static_dir: Path) -> str:
     return first or "MIT"
 
 
-def notices_html(lock: dict, cache_dir: Path, static_dir: Path) -> str:
+def notices_html(lock: dict, cache_dir: Path, static_dir: Path, version: str) -> str:
     """Build notices.html, reading licence data from each wheel's own METADATA."""
+    prefix = f"v/{version}/"
     entries = lock["files"]
     wheels: list[tuple[str, dict]] = []
     for entry in entries:
@@ -401,8 +450,8 @@ def notices_html(lock: dict, cache_dir: Path, static_dir: Path) -> str:
         + THEME_SCRIPT
         + "  <title>Notices - Haas Desktop Mill CAM</title>\n"
         '  <link rel="icon" href="data:,">\n'
-        '  <link rel="stylesheet" href="./static/css/app.css">\n'
-        '  <link rel="stylesheet" href="./pages.css">\n'
+        f'  <link rel="stylesheet" href="{prefix}static/css/app.css">\n'
+        f'  <link rel="stylesheet" href="{prefix}pages.css">\n'
         "</head>\n"
         '<body class="notices-page">\n'
         "  <main>\n"
@@ -435,9 +484,13 @@ def _verify_out(raw_out: Path) -> Path:
     if out.exists():
         if not out.is_dir():
             raise BuildError(f"Refusing to replace {out}; it is not a folder.")
-        if any(out.iterdir()) and not (out / "web-manifest.json").is_file():
+        if (
+            any(out.iterdir())
+            and not (out / "version.json").is_file()
+            and not (out / "web-manifest.json").is_file()
+        ):
             raise BuildError(
-                f"Refusing to replace {out}; it is not empty and does not hold web-manifest.json "
+                f"Refusing to replace {out}; it is not empty and does not hold version.json "
                 "from an earlier build."
             )
     return out
@@ -460,6 +513,56 @@ def build_site(
     for entry in lock["files"]:
         cached[entry["path"]] = ensure_cached(entry, cache_dir)
 
+    static_dir = root / "haascam" / "static"
+    template = (static_dir / "index.html").read_text(encoding="utf-8")
+    static = static_files(static_dir)
+    app_zip = app_zip_bytes(root)
+    web_names = ("bridge.js", "pages.css", "worker.js", "boot.py")
+    web_files = {name: (web_dir / name).read_bytes() for name in web_names}
+
+    def version_json_text(value: str) -> str:
+        return json.dumps({"version": value}) + "\n"
+
+    worker_bytes = 0
+    pyodide_bytes = 0
+    for entry in lock["files"]:
+        pyodide_bytes += entry["size"]
+        name = Path(entry["path"]).name
+        if not entry["path"].startswith("pyodide/") or name in ("pyodide.mjs", "pyodide.asm.mjs"):
+            continue
+        worker_bytes += entry["size"]
+    worker_bytes += len(app_zip) + len(web_files["boot.py"])
+
+    app_bytes = (
+        len(app_zip)
+        + sum(len(data) for data in web_files.values())
+        + sum(len(data) for data in static.values())
+    )
+    # The version string always has VERSION_LENGTH characters, so these lengths do not
+    # depend on the version's value; the manifest can be hashed before the version exists.
+    first_visit_bytes = (
+        len(build_index(template, PLACEHOLDER_VERSION).encode("utf-8"))
+        + len(notices_html(lock, cache_dir, static_dir, PLACEHOLDER_VERSION).encode("utf-8"))
+        + len(version_json_text(PLACEHOLDER_VERSION).encode("utf-8"))
+        + app_bytes
+        + pyodide_bytes
+    )
+    manifest = {
+        "pyodideVersion": lock.get("pyodide_version", ""),
+        "firstVisitBytes": first_visit_bytes,
+        "workerBytes": worker_bytes,
+        "pyodidePackages": lock.get("pyodide_packages", []),
+        "extraWheels": lock.get("extra_wheels", []),
+    }
+    manifest_text = json.dumps(manifest, indent=2, sort_keys=True) + "\n"
+
+    version_inputs: dict[str, bytes] = dict(static)
+    version_inputs.update(web_files)
+    version_inputs["app.zip"] = app_zip
+    version_inputs["web-manifest.json"] = manifest_text.encode("utf-8")
+    version_inputs["index.template.html"] = template.encode("utf-8")
+    version = compute_version(version_inputs)
+
     if out.exists():
         if out.is_dir():
             shutil.rmtree(out)
@@ -467,18 +570,16 @@ def build_site(
             raise BuildError(f"Refusing to replace {out}; it is not a folder.")
     out.mkdir(parents=True)
 
-    static_dir = root / "haascam" / "static"
-    template = (static_dir / "index.html").read_text(encoding="utf-8")
-    (out / "index.html").write_text(build_index(template), encoding="utf-8")
-
-    shutil.copytree(
-        static_dir,
-        out / "static",
-        ignore=shutil.ignore_patterns("__pycache__", "*.pyc", ".DS_Store"),
-    )
-    for name in ("bridge.js", "pages.css", "worker.js", "boot.py"):
-        shutil.copyfile(web_dir / name, out / name)
-    (out / "app.zip").write_bytes(app_zip_bytes(root))
+    version_dir = out / "v" / version
+    version_dir.mkdir(parents=True)
+    for rel, data in static.items():
+        target = version_dir / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+    for name, data in web_files.items():
+        (version_dir / name).write_bytes(data)
+    (version_dir / "app.zip").write_bytes(app_zip)
+    (version_dir / "web-manifest.json").write_text(manifest_text, encoding="utf-8")
 
     pyodide_dir = out / "pyodide"
     pyodide_dir.mkdir()
@@ -487,34 +588,22 @@ def build_site(
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(cached[entry["path"]], target)
 
-    (out / "notices.html").write_text(notices_html(lock, cache_dir, static_dir), encoding="utf-8")
+    (out / "index.html").write_text(build_index(template, version), encoding="utf-8")
+    (out / "notices.html").write_text(
+        notices_html(lock, cache_dir, static_dir, version), encoding="utf-8"
+    )
+    (out / "version.json").write_text(version_json_text(version), encoding="utf-8")
     (out / ".nojekyll").write_bytes(b"")
 
-    first_visit_bytes = sum(
-        path.stat().st_size
-        for path in out.rglob("*")
-        if path.is_file() and path.name != "web-manifest.json"
-    )
-    worker_bytes = 0
-    for entry in lock["files"]:
-        name = Path(entry["path"]).name
-        if not entry["path"].startswith("pyodide/") or name in ("pyodide.mjs", "pyodide.asm.mjs"):
-            continue
-        worker_bytes += entry["size"]
-    worker_bytes += (out / "app.zip").stat().st_size + (out / "boot.py").stat().st_size
-    manifest = {
-        "pyodideVersion": lock.get("pyodide_version", ""),
-        "firstVisitBytes": first_visit_bytes,
-        "workerBytes": worker_bytes,
-        "pyodidePackages": lock.get("pyodide_packages", []),
-        "extraWheels": lock.get("extra_wheels", []),
-    }
-    (out / "web-manifest.json").write_text(
-        json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8"
-    )
     total_bytes = sum(path.stat().st_size for path in out.rglob("*") if path.is_file())
+    actual_first_visit = total_bytes - len(manifest_text.encode("utf-8"))
+    if actual_first_visit != first_visit_bytes:
+        raise BuildError(
+            f"Internal size mismatch: first visit {actual_first_visit} != {first_visit_bytes}."
+        )
     return {
         "out": out,
+        "version": version,
         "total_bytes": total_bytes,
         "first_visit_bytes": first_visit_bytes,
         "worker_bytes": worker_bytes,

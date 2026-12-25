@@ -3,6 +3,7 @@
 
 const base = new URL("./", self.location.href);
 const manifestUrl = new URL("web-manifest.json", base).href;
+const pyodideUrl = new URL("../../pyodide/", self.location.href);
 const nativeFetch = globalThis.fetch.bind(globalThis);
 
 let pyodide = null;
@@ -261,9 +262,9 @@ async function boot() {
     installFetchCounter();
 
     setStage("runtime");
-    const { loadPyodide } = await import(new URL("pyodide/pyodide.mjs", base).href);
+    const { loadPyodide } = await import(new URL("pyodide.mjs", pyodideUrl).href);
     pyodide = await loadPyodide({
-      indexURL: new URL("pyodide/", base).href,
+      indexURL: pyodideUrl.href,
       stdout: () => {},
       stderr: () => {},
     });
@@ -272,7 +273,7 @@ async function boot() {
     setStage("packages");
     const packages = manifest.pyodidePackages || ["numpy", "shapely", "pydantic", "fastapi", "httpx"];
     await pyodide.loadPackage(packages, { messageCallback: () => {} });
-    const extraUrls = (manifest.extraWheels || []).map((name) => new URL("pyodide/" + name, base).href);
+    const extraUrls = (manifest.extraWheels || []).map((name) => new URL(name, pyodideUrl).href);
     if (extraUrls.length) {
       await pyodide.loadPackage(extraUrls, { messageCallback: () => {} });
     }
