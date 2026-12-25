@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Haas Desktop Mill CAM</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./static/css/app.css">
+  <link rel="stylesheet" href="./static/css/panels.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./static/vendor/three/three.module.js",
+        "three/addons/controls/OrbitControls.js": "./static/vendor/three/OrbitControls.js"
+      }
+    }
+  </script>
+  <script type="module" src="./static/js/main.js"></script>
+</head>
+<body>
+  <div id="app" class="app">
+    <header class="topbar">
+      <h1>Haas Desktop Mill CAM</h1>
+      <div id="current-file" class="current-file"></div>
+      <div class="topbar-right">
+        <div id="ai-status" class="ai-status" role="status"></div>
+        <label class="job-switch"><span class="sr-only">Job</span><select id="job-select"></select></label>
+        <button type="button" id="new-part">New part</button>
+        <button type="button" id="open-tools">Tool library</button>
+      </div>
+    </header>
+
+    <main id="empty" class="empty" hidden></main>
+
+    <main id="workspace" class="workspace" hidden>
+      <section id="viewer" class="viewer" aria-label="3D view"></section>
+      <section class="work" aria-label="Work panel">
+        <div id="tabs" class="tabs" role="tablist" aria-label="Steps"></div>
+        <div id="banner" class="banner" role="alert" hidden></div>
+        <div id="progress" class="progress" aria-live="polite" hidden></div>
+        <div class="work-body">
+          <div id="panel" class="panel" role="tabpanel" tabindex="-1"></div>
+          <div id="findings" class="drawer" hidden></div>
+        </div>
+        <div id="ask"></div>
+        <div id="status-strip" class="status-strip"></div>
+      </section>
+    </main>
+    <noscript><p>This tool needs JavaScript.</p></noscript>
+  </div>
+  <dialog id="tools-dialog" class="tools-dialog" aria-labelledby="tools-title"></dialog>
+  <div id="print-root"></div>
+</body>
+</html>

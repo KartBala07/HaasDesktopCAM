@@ -1,0 +1,174 @@
+/* Web version: start-up screen, the permanent notice line and the notices page. */
+
+.web-gate {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  overflow: auto;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.web-gate-card {
+  width: 100%;
+  max-width: 460px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 20px;
+  background: var(--panel);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+}
+
+.web-gate-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.web-gate-stage {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.web-progress {
+  height: 8px;
+  overflow: hidden;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+}
+
+.web-progress-bar {
+  height: 100%;
+  width: 0;
+  background: var(--accent);
+}
+
+.web-gate-bytes {
+  font-family: var(--mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.web-gate-size,
+.web-gate-local,
+.web-gate-error-detail {
+  font-size: 12px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.web-gate-error-detail {
+  font-family: var(--mono);
+  font-size: 11.5px;
+}
+
+.web-gate-error-text {
+  color: var(--danger);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.web-gate-retry {
+  align-self: flex-start;
+}
+
+.web-notice {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 10px;
+  padding: 4px 12px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--rule);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.web-notice a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.web-persist-error {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 1100;
+  padding: 8px 12px;
+  background: var(--danger-soft);
+  border-top: 1px solid var(--danger);
+  color: var(--text);
+  font-size: 13px;
+}
+
+/* notices.html */
+
+body.notices-page {
+  height: auto;
+  min-height: 100%;
+  overflow: auto;
+}
+
+.notices-page main {
+  max-width: 920px;
+  margin: 0 auto;
+  padding: 24px 16px 48px;
+}
+
+.notices-page h1 {
+  font-size: 18px;
+  margin-bottom: 10px;
+}
+
+.notices-page p,
+.notices-page li {
+  font-size: 13px;
+}
+
+.notices-page .back {
+  display: inline-block;
+  margin-bottom: 16px;
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.notices-page table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 14px;
+}
+
+.notices-page th,
+.notices-page td {
+  text-align: left;
+  vertical-align: top;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--rule-soft);
+  overflow-wrap: anywhere;
+}
+
+.notices-page th {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  border-bottom-color: var(--rule);
+}
+
+.notices-page a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
