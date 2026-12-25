@@ -68,6 +68,17 @@ export function align(partText, wholeText) {
   return found;
 }
 
+const SKELETON = ["wide", "mid", "narrow", "wide"];
+
+function skeleton(status) {
+  const line = (width) => h("span", { class: `skeleton-line skeleton-${width}` });
+  return h("div", { class: "loading" },
+    h("p", { class: "loading-status", role: "status" }, status),
+    h("div", { class: "skeleton", "aria-hidden": "true" },
+      SKELETON.map((width, i) => h("div", { class: "skeleton-row" },
+        line(width), line(i % 2 ? "narrow" : "short")))));
+}
+
 export function createGcodePanel(ctx) {
   const programSelect = h("select", { "aria-label": "Program", onchange: () => ctx.actions.showProgram(programSelect.value) });
   const gotoInput = h("input", {
@@ -79,9 +90,14 @@ export function createGcodePanel(ctx) {
       if (Number.isInteger(n) && n >= 1) select(n, true);
     },
   });
-  const downloadCombined = h("button", { type: "button", class: "primary", onclick: () => ctx.actions.exportJob("combined") }, "Download combined .nc");
+  const downloadCombined = h("button", { type: "button", onclick: () => ctx.actions.exportJob("combined") }, "Download combined .nc");
   const downloadPerTool = h("button", { type: "button", onclick: () => ctx.actions.exportJob("per_tool") }, "Download per-tool .zip");
   const report = h("button", { type: "button", onclick: () => ctx.actions.report() }, "Download report");
+  const combinedName = h("span", { class: "download-name mono" });
+  const combinedMeta = h("span", { class: "download-meta" });
+  const perToolName = h("span", { class: "download-name mono" });
+  const perToolMeta = h("span", { class: "download-meta" });
+  const reportName = h("span", { class: "download-name mono" }, "report.html");
   const copyButton = h("button", { type: "button", onclick: () => copyShown() }, "Copy G-code");
   const copied = h("span", { class: "action-live", role: "status", "aria-live": "polite" });
   const why = h("p", { class: "action-reason" });
@@ -116,9 +132,14 @@ export function createGcodePanel(ctx) {
   new ResizeObserver(() => schedule()).observe(scroller);
 
   const toolbar = h("div", { class: "toolbar" }, programSelect, copyButton, copied, gotoInput);
-  const downloads = h("div", { class: "card toolbar downloads" }, downloadCombined, downloadPerTool, report, why);
-  const viewerBox = h("div", { class: "gcode-body" }, h("div", { class: "card toolbar-card" }, toolbar), linked, scroller);
-  const none = h("p", { class: "muted pad" });
+  const downloads = h("div", { class: "downloads" },
+    h("div", { class: "download-list" },
+      h("div", { class: "download-row" }, combinedName, combinedMeta, downloadCombined),
+      h("div", { class: "download-row" }, perToolName, perToolMeta, downloadPerTool),
+      h("div", { class: "download-row" }, reportName, h("span", { class: "download-meta" }), report)),
+    why);
+  const viewerBox = h("div", { class: "gcode-body" }, h("div", { class: "toolbar-card" }, toolbar), linked, scroller);
+  const none = h("div", { class: "gcode-state" });
   const el = h("div", { class: "gcode stack" }, none, viewerBox, guideCallout, downloads, stats);
 
   let lines = [];
@@ -247,7 +268,7 @@ export function createGcodePanel(ctx) {
         ["Highest feed", `${s.max_feed} ipm`],
         ["Cutting / rapid", `${fix(s.cut_length, 1)} / ${fix(s.rapid_length, 1)} in`]);
     }
-    stats.append(h("div", { class: "card" },
+    stats.append(h("section", { class: "sheet-section gcode-summary" },
       h("h2", { class: "card-title" }, "Program summary"),
       s && program !== job.programs.combined
         ? h("p", { class: "hint" }, "Only the estimated time is for this file. The other figures are for the combined program.") : null,
@@ -271,18 +292,38 @@ export function createGcodePanel(ctx) {
   }
 
   function render(job) {
+    const active = document.activeElement;
+    const focusEl = active && el.contains(active) ? active : null;
+    const panel = el.closest(".panel");
+    const panelScroll = panel ? panel.scrollTop : null;
+    const restore = () => {
+      if (focusEl && focusEl.isConnected) focusEl.focus({ preventScroll: true });
+      if (panel && panelScroll !== null) panel.scrollTop = panelScroll;
+    };
     const program = shownProgram();
     none.hidden = !!program;
     viewerBox.hidden = !program;
     stats.hidden = !program;
     if (!program) {
-      none.textContent = job.status === "generating" ? "Generating G-code..." : "No G-code yet. Generate it from the Part tab.";
+      clear(none);
+      if (job.status === "failed") {
+        none.append(h("p", null, stateTag("error", "This job failed"), " ",
+          h("span", { class: "muted" }, job.error || "No reason was given.")));
+      } else if (job.status === "generating" || job.status === "analyzing") {
+        none.append(skeleton(job.status === "generating" ? "Generating G-code..." : "Loading G-code..."));
+      } else {
+        none.append(h("p", { class: "muted" }, "No G-code yet. Generate it from the Part tab."));
+      }
       lines = [];
       shownText = null;
       rows.replaceChildren();
+      restore();
       return;
     }
     const { combined, per_tool: perTool } = job.programs;
+    combinedName.textContent = combined.name;
+    combinedMeta.textContent = count(splitLines(combined.text).length, "line");
+    perToolName.textContent = perTool.map((p) => p.name).join(", ");
     const option = (value, title, p) => h("option", { value }, `${title}: ${p.name}, ${splitLines(p.text).length} lines`);
     clear(programSelect).append(option("combined", "Combined", combined),
       ...perTool.map((p, i) => option(String(i), `File ${i + 1} of ${perTool.length} (${p.tool_ids.map(toolLabel).join(", ")})`, p)));
@@ -305,6 +346,7 @@ export function createGcodePanel(ctx) {
     renderStats(job);
     renderLinked(job);
     schedule();
+    restore();
   }
 
   return {

@@ -1,6 +1,6 @@
 // Tab 1: detected part, orientation advisor, minimum stock, preflight, settings, generate.
 
-import { h, clear, fix, mm, isNum, tierBadge, state as stateTag, MATERIALS } from "../dom.js";
+import { h, clear, fix, mm, isNum, tierBadge, state as stateTag, MATERIALS, count } from "../dom.js";
 import { state, isRunning, settingsDirty, opsDirty, toolById } from "../store.js";
 import { findingItem, bySeverity } from "./findings.js";
 import { api } from "../api.js";
@@ -67,25 +67,37 @@ const FEATURE_KINDS = [
   ["surface", "surfaces", "surface"], ["unreachable", "unreachable", "unreachable"],
 ];
 
+const STACK_NAMES = { fixture: "Fixture", stock: "Stock", clearance: "Clearance", stickout: "Stickout" };
+
+function skeletonLines() {
+  const line = (width) => h("span", { class: `sp-skel sp-skel-${width}` });
+  return h("div", { class: "sp-skeleton", "aria-hidden": "true" },
+    h("div", { class: "sp-skeleton-row" }, line("head")),
+    h("div", { class: "sp-skeleton-row" }, line("wide"), line("short")),
+    h("div", { class: "sp-skeleton-row" }, line("mid"), line("narrow")),
+    h("div", { class: "sp-skeleton-row" }, line("wide"), line("mid")));
+}
+
 export function createPartPanel(ctx) {
-  const summary = h("div", { class: "stack-plain" });
-  const extra = h("div", { class: "stack-plain" });
-  const form = h("form", { class: "settings card", novalidate: true, onsubmit: (e) => { e.preventDefault(); reanalyze(); } });
-  const stockSlot = h("div");
+  const summary = h("div", { class: "sp-sections sp-main" });
+  const extra = h("div", { class: "sp-sections" });
+  const form = h("form", { class: "settings sp-form sp-sec", novalidate: true, onsubmit: (e) => { e.preventDefault(); reanalyze(); } });
+  const stockSlot = h("div", { class: "sp-stock-slot" });
   const inputs = new Map();
   const errorSlots = new Map();
   const hintSlots = new Map();
   const advisor = createAdvisor(ctx, { use: (o) => use(o) });
 
   const discard = h("button", { type: "button", onclick: () => { state.settingsDraft = {}; ctx.actions.render(); } }, "Discard changes");
-  const reButton = h("button", { type: "button", class: "primary", onclick: () => reanalyze() }, "Re-analyze");
+  const reButton = h("button", { type: "button", onclick: () => reanalyze() }, "Re-analyze");
   const genButton = h("button", { type: "button", onclick: () => ctx.actions.generate() }, "Generate G-code");
   const reason = h("p", { class: "action-reason" });
   const actions = h("div", { class: "actions sticky" }, genButton, reButton, discard, reason);
-  const empty = h("p", { class: "muted pad" });
-  const el = h("div", { class: "part stack" }, empty, summary, form, extra, actions);
+  const empty = h("div", { class: "sp-state" });
+  const el = h("div", { class: "part stack sheet-part" }, empty, summary, form, extra, actions);
 
   let signature = "";
+  let emptyKey = "";
   let builtFor = null;
   let stockKey = null;
   let stockPlan = null;
@@ -117,7 +129,7 @@ export function createPartPanel(ctx) {
   }
 
   form.append(
-    h("h2", { class: "card-title" }, "Settings"),
+    h("div", { class: "sp-head" }, h("h2", { class: "sp-heading" }, "Settings")),
     ...GROUPS.map(([title, fields]) => h("fieldset", null,
       h("legend", null, title),
       h("div", { class: "field-grid" }, fields.map(field)))),
@@ -192,50 +204,86 @@ export function createPartPanel(ctx) {
     ctx.actions.render();
   }
 
+  // ---------------- loading and error states ----------------
+
+  function renderEmpty(job) {
+    const key = `${job.status}|${job.part ? 1 : 0}`;
+    if (key === emptyKey) return;
+    emptyKey = key;
+    clear(empty);
+    empty.hidden = !!job.part;
+    if (job.part) return;
+    if (job.status === "failed") {
+      empty.append(h("p", { class: "sp-state-line" }, stateTag("error", "No part could be read from this file.")));
+      return;
+    }
+    empty.append(
+      h("p", { class: "sp-state-line", role: "status" }, "Reading the part..."),
+      skeletonLines());
+  }
+
   // ---------------- detected part ----------------
 
   function featureCounts(part) {
     const counts = new Map(FEATURE_KINDS.map(([k]) => [k, 0]));
     for (const f of part.features) counts.set(f.kind, (counts.get(f.kind) || 0) + 1);
     const present = FEATURE_KINDS.filter(([k]) => counts.get(k) > 0);
-    if (!present.length) return h("p", { class: "muted" }, "No features detected.");
-    return h("div", { class: "feature-counts" }, present.map(([kind, plural, one]) => {
-      const n = counts.get(kind);
-      const label = n === 1 ? one : plural;
-      return h("button", {
+    if (!present.length) return h("p", { class: "sp-features muted" }, "No features detected.");
+    const children = [];
+    present.forEach(([kind, plural, one], i) => {
+      if (i) children.push(", ");
+      children.push(h("button", {
         type: "button",
-        class: `feature-count pill kind-${kind}`,
+        class: "link",
         title: `Show ${plural} in the Features tab`,
         onclick: () => ctx.actions.setTab("features"),
-      },
-        h("span", { class: "n" }, String(n)),
-        h("span", { class: "k" }, label));
-    }));
+      }, count(counts.get(kind), one, plural)));
+    });
+    return h("p", { class: "sp-features" }, children);
   }
 
-  function sizeBars(part) {
+  function travelInfo(part) {
     const limits = state.health?.limits || { x: 6, y: 10, z: 3 };
-    return h("div", { class: "bars" }, ["x", "y", "z"].map((axis, i) => {
+    const axes = ["x", "y", "z"].map((axis, i) => {
       const travel = limits[axis];
       const size = part.size[i];
       const stock = part.stock[i];
       const scale = Math.max(travel, stock);
       const over = stock > travel;
       const pct = (v) => `${Math.min(100, (v / scale) * 100)}%`;
-      const tooltip = `Part ${fix(size, 3)} in (${mm(size)} mm) / Stock ${fix(stock, 3)} in (${mm(stock)} mm) / Travel ${fix(travel, 2)} in`;
-      return h("div", { class: `bar-row${over ? " over" : ""}`, title: tooltip },
-        h("span", { class: "bar-axis" }, axis.toUpperCase()),
-        h("div", { class: "bar", role: "img", "aria-label": `${axis.toUpperCase()}: part ${fix(size, 3)} inch, stock ${fix(stock, 3)} inch, travel ${travel} inch` },
-          h("span", { class: "bar-stock", style: `width:${pct(stock)}` }),
-          h("span", { class: "bar-part", style: `width:${pct(size)}` }),
-          over ? h("span", { class: "bar-limit", style: `left:${pct(travel)}` }) : null),
-        over ? stateTag("error", "Exceeds travel") : stateTag("ok", "Fits"),
-        h("p", { class: "bar-text" },
-          `Part ${fix(size, 3)} · Stock ${fix(stock, 3)} · Travel ${fix(travel, 2)} in`));
-    }));
+      return { axis, travel, size, stock, over, pct };
+    });
+    return { axes, over: axes.some((a) => a.over) };
   }
 
-  function heightStack(job) {
+  function travelTable(info) {
+    const row = ({ axis, travel, size, stock, over, pct }) => {
+      const tooltip = `Part ${fix(size, 3)} in (${mm(size)} mm) / Stock ${fix(stock, 3)} in (${mm(stock)} mm) / Travel ${fix(travel, 2)} in`;
+      return h("tr", { class: over ? "over" : null, title: tooltip },
+        h("th", { scope: "row", class: "sp-axis" }, axis.toUpperCase()),
+        h("td", { class: "sp-bar-cell" },
+          h("div", { class: "bar", role: "img", "aria-label": `${axis.toUpperCase()}: part ${fix(size, 3)} inch, stock ${fix(stock, 3)} inch, travel ${travel} inch` },
+            h("span", { class: "bar-travel", style: `width:${pct(travel)}` }),
+            h("span", { class: "bar-stock", style: `width:${pct(stock)}` }),
+            h("span", { class: "bar-part", style: `width:${pct(size)}` }),
+            over ? h("span", { class: "bar-limit", style: `left:${pct(travel)}` }) : null)),
+        h("td", { class: "num mono" }, fix(size, 3)),
+        h("td", { class: "num mono" }, fix(stock, 3)),
+        h("td", { class: "num mono" }, fix(travel, 2)),
+        h("td", { class: "sp-result" }, over ? stateTag("error", "Exceeds travel") : stateTag("ok", "Fits")));
+    };
+    return h("table", { class: "sp-travel", "aria-label": "Travel check, sizes in inches" },
+      h("thead", null, h("tr", null,
+        h("th", { scope: "col", class: "sp-axis" }, "Axis"),
+        h("th", { scope: "col", class: "sp-bar-cell" }, h("span", { class: "sr-only" }, "Part inside stock inside travel")),
+        h("th", { scope: "col", class: "num" }, "Part (in)"),
+        h("th", { scope: "col", class: "num" }, "Stock"),
+        h("th", { scope: "col", class: "num" }, "Travel"),
+        h("th", { scope: "col", class: "sp-result" }, h("span", { class: "sr-only" }, "Result")))),
+      h("tbody", null, info.axes.map(row)));
+  }
+
+  function heightInfo(job) {
     const nose = state.health?.limits?.nose_to_table ?? NOSE_TO_TABLE;
     const s = job.settings;
     const base = s.fixture_height + job.part.stock[2] + s.clearance_z;
@@ -248,33 +296,57 @@ export function createPartPanel(ctx) {
     const flagged = [...codes].map((c) => c.split("|"));
     const bad = total > nose || flagged.some(([, sev]) => sev === "error");
     const tight = !bad && flagged.some(([, sev]) => sev === "warning");
+    const parts = [["fixture", s.fixture_height], ["stock", job.part.stock[2]], ["clearance", s.clearance_z]];
+    if (longest) parts.push(["stickout", longest.stickout]);
+    return { nose, longest, total, flagged, bad, tight, parts, pct };
+  }
+
+  function mono(v) {
+    return h("span", { class: "mono" }, v);
+  }
+
+  function heightStack(info) {
+    const { nose, longest, total, flagged, bad, tight, parts, pct } = info;
     let tag;
     if (bad) tag = stateTag("error", "Too tall");
     else if (tight) tag = stateTag("warning", "Tight");
     else if (longest) tag = stateTag("ok", "Clears");
     else tag = stateTag("info", "Stickout not added");
 
-    const parts = [["fixture", s.fixture_height], ["stock", job.part.stock[2]], ["clearance", s.clearance_z]];
-    if (longest) parts.push(["stickout", longest.stickout]);
+    const sum = [];
+    parts.forEach(([name, v], i) => {
+      if (i) sum.push(" + ");
+      sum.push(`${name} `, mono(fix(v, 3)));
+    });
+    sum.push(" = ", mono(fix(total, 3)), " of ", mono(fix(nose, 2)), " in");
 
-    return h("div", { class: "nested-block" },
-      h("p", { class: "block-label" }, "Height stack"),
-      h("div", { class: `bar-row stack${bad ? " over" : ""}` },
-      h("div", { class: "bar", role: "img", "aria-label": `Height stack ${fix(total, 3)} of ${nose} inch` },
-        parts.map(([name, v]) => h("span", { class: `seg seg-${name}`, style: `width:${pct(v)}`, title: `${name} ${fix(v, 3)} in` })),
+    const explain = longest
+      ? ["Longest tool used: T", mono(String(longest.t)), ", stickout ", mono(fix(longest.stickout, 3)),
+        " in. Spindle nose to table is ", mono(String(nose)), " in at most."]
+      : total > nose
+        ? ["Already over ", mono(String(nose)), " in (spindle nose to table) before any tool stickout."]
+        : ["Tool stickout is still to be added: ", mono(fix(nose - total, 3)), " in is left for it."];
+
+    return h("div", { class: `sp-hstack${bad ? " is-over" : ""}` },
+      h("div", { class: "sp-subhead" },
+        h("h3", null, "Height stack"),
+        tag),
+      h("div", { class: "hstack-bar", role: "img", "aria-label": `Height stack ${fix(total, 3)} of ${nose} inch` },
+        parts.map(([name, v]) => h("span", { class: `hseg hs-${name}`, style: `width:${pct(v)}`, title: `${name} ${fix(v, 3)} in` })),
         total > nose ? h("span", { class: "bar-limit", style: `left:${pct(nose)}` }) : null),
-      tag,
-      h("p", { class: "bar-text mono" },
-        h("span", null, `${parts.map(([name, v]) => `${name} ${fix(v, 3)}`).join(" + ")} = ${fix(total, 3)} of ${fix(nose, 2)} in`),
-        h("span", { class: "muted" }, longest
-          ? `Longest tool used: T${longest.t}, stickout ${fix(longest.stickout, 3)} in. Spindle nose to table is ${nose} in at most.`
-          : total > nose
-            ? `Already over ${nose} in (spindle nose to table) before any tool stickout.`
-            : `Tool stickout is still to be added: ${fix(nose - total, 3)} in is left for it.`),
-        flagged.length ? h("span", null, `See findings: ${flagged.map(([code]) => code).join(", ")}`) : null)));
+      h("ul", { class: "hstack-legend" }, parts.map(([name, v]) => h("li", null,
+        h("span", { class: `hswatch hs-${name}`, "aria-hidden": "true" }),
+        h("span", { class: "hstack-name" }, STACK_NAMES[name] || name),
+        h("span", { class: "hstack-val" }, fix(v, 3))))),
+      h("p", { class: "sp-explain" },
+        h("span", { class: "sp-sum" }, sum),
+        h("span", { class: "muted" }, explain),
+        flagged.length ? h("span", null, `See findings: ${flagged.map(([code]) => code).join(", ")}`) : null));
   }
 
   function renderSummary(job) {
+    const active = document.activeElement;
+    const focusKey = active && summary.contains(active) && active.dataset ? active.dataset.focus || "" : "";
     clear(summary);
     clear(extra);
     const part = job.part;
@@ -284,30 +356,41 @@ export function createPartPanel(ctx) {
     const headroomNote = headroom
       ? h("div", { class: "headroom-callout", role: "note" },
         h("p", null, headroom.message),
-        h("button", { type: "button", onclick: holdOnBoard }, "Hold on the sacrificial board instead"),
+        h("button", { type: "button", dataset: { focus: "hold-board" }, onclick: holdOnBoard }, "Hold on the sacrificial board instead"),
         state.settingsDraft.workholding === "board"
           ? h("p", { class: "hint" }, "Press Re-analyze to apply.")
           : null)
       : null;
+    const travel = travelInfo(part);
+    const height = heightInfo(job);
+    const verdict = travel.over
+      ? stateTag("error", "Exceeds travel")
+      : height.bad
+        ? stateTag("error", "Too tall")
+        : stateTag("ok", "Fits the machine");
+
     summary.append(
-      h("div", { class: "card" },
-        h("div", { class: "card-head" }, h("h2", { class: "card-title" }, "Detected part")),
+      h("section", { class: "sp-sec", "aria-labelledby": "part-heading" },
+        h("div", { class: "sp-head" }, h("h2", { class: "sp-heading", id: "part-heading" }, "Detected part")),
         h("div", { class: "part-size-big" },
-          h("span", { class: "size-in" }, `${fix(part.size[0], 3)} x ${fix(part.size[1], 3)} x ${fix(part.size[2], 3)} in`),
+          h("span", { class: "size-in" },
+            `${fix(part.size[0], 3)} x ${fix(part.size[1], 3)} x `,
+            h("span", { class: "nowrap" }, `${fix(part.size[2], 3)} in`)),
           h("span", { class: "size-mm" }, `${mm(part.size[0])} x ${mm(part.size[1])} x ${mm(part.size[2])} mm`)),
+        h("p", { class: "sp-verdict" }, verdict),
         featureCounts(part),
-        sizeBars(part),
-        heightStack(job),
+        travelTable(travel),
+        heightStack(height),
         h("p", { class: "hint" }, `The STEP file declares its units as ${part.source_units}. Values here are converted to inches.`)),
-      h("div", { class: "card" },
-        h("div", { class: "card-head" }, h("h2", { class: "card-title", id: "orientation-heading" }, "Best orientation")),
+      h("section", { class: "sp-sec" },
+        h("div", { class: "sp-head" }, h("h2", { class: "sp-heading", id: "orientation-heading" }, "Best orientation")),
         advisor.el),
-      h("div", { class: "card" },
-        h("div", { class: "card-head" }, h("h2", { class: "card-title" }, "Minimum stock")),
+      h("section", { class: "sp-sec" },
+        h("div", { class: "sp-head" }, h("h2", { class: "sp-heading" }, "Minimum stock")),
         headroomNote,
         stockSlot),
-      h("div", { class: "card" },
-        h("div", { class: "card-head" }, h("h2", { class: "card-title" }, "Preflight")),
+      h("section", { class: "sp-sec" },
+        h("div", { class: "sp-head" }, h("h2", { class: "sp-heading" }, "Preflight")),
         findings.length
           ? h("ul", { class: "findings" }, findings.map((f) => findingItem(f, ctx)))
           : h("p", null, stateTag("ok", "No preflight findings"))),
@@ -319,21 +402,26 @@ export function createPartPanel(ctx) {
     const models = [...new Map(ran.filter((r) => r.tier !== "rules").map((r) => [`${r.tier} ${r.model || ""}`, r])).values()];
     const bytes = { in3: fix(part.volume, 3), cm3: fix(part.volume * 16.387064, 2) };
     extra.append(
-      h("div", { class: "card" },
-        h("h2", { class: "card-title" }, "Review"),
+      h("section", { class: "sp-sec" },
+        h("div", { class: "sp-head" }, h("h2", { class: "sp-heading" }, "Review")),
         h("p", { class: "review-by" }, models.length
           ? ["Models used for this review: ", models.map((r) => h("span", { class: "ran-on" }, tierBadge(r.tier), r.model ? h("span", { class: "mono" }, r.model) : null))]
           : ["No AI review ran. ", tierBadge("rules")]),
         job.review?.summary ? h("p", null, job.review.summary) : null,
         job.review?.unit_note ? h("p", null, job.review.unit_note) : null),
-      h("div", { class: "card" },
-        h("h2", { class: "card-title" }, "STEP file"),
+      h("section", { class: "sp-sec" },
+        h("div", { class: "sp-head" }, h("h2", { class: "sp-heading" }, "STEP file")),
         h("dl", { class: "meta" },
           [["File", part.filename], ["Source unit", part.source_units], ["Solids", part.solids],
             ["Volume", `${bytes.in3} in3 / ${bytes.cm3} cm3`],
             ...Object.entries(part.metadata || {}).map(([k, v]) => [k.replace(/_/g, " "), v || "not given"])]
             .map(([k, v]) => [h("dt", null, k), h("dd", null, v)]))),
     );
+
+    if (focusKey) {
+      const next = [...summary.querySelectorAll("[data-focus]")].find((n) => n.dataset.focus === focusKey);
+      if (next) next.focus({ preventScroll: true });
+    }
   }
 
   // ---------------- minimum stock ----------------
@@ -384,14 +472,18 @@ export function createPartPanel(ctx) {
     if (stockRendered === stockKey) return;
     stockRendered = stockKey;
     clear(stockSlot);
-    if (stockError) stockSlot.append(h("p", { class: "field-error" }, stockError));
+    if (stockError) stockSlot.append(h("p", { class: "field-error" }, stateTag("error", stockError)));
     else if (stockPlan) {
       stockSlot.append(stockCard(stockPlan, {
         up_axis: job.settings.up_axis,
         fixture_height: job.settings.fixture_height,
         showDiagram: false,
       }));
-    } else if (stockPending) stockSlot.append(h("p", { class: "muted" }, "Working out the stock size..."));
+    } else if (stockPending) {
+      stockSlot.append(
+        h("p", { class: "muted sp-state-line" }, "Working out the stock size..."),
+        skeletonLines());
+    }
   }
 
   return {
@@ -402,6 +494,7 @@ export function createPartPanel(ctx) {
       if (builtFor !== state.jobId) {
         builtFor = state.jobId;
         signature = "";
+        emptyKey = "";
         stockKey = null;
         stockPlan = null;
         stockError = null;
@@ -417,8 +510,7 @@ export function createPartPanel(ctx) {
         signature = next;
         renderSummary(job);
       }
-      empty.hidden = !!job.part;
-      empty.textContent = job.status === "failed" ? "No part could be read from this file." : "Reading the part...";
+      renderEmpty(job);
 
       const hint = hintSlots.get("fixture_height");
       if (hint) hint.textContent = vHint(job.settings, state.settingsDraft);
@@ -427,6 +519,7 @@ export function createPartPanel(ctx) {
         advisor.update(job);
       } else {
         clear(stockSlot);
+        stockRendered = null;
         advisor.update(job);
       }
       const oHeading = summary.querySelector("#orientation-heading");
@@ -471,7 +564,8 @@ export function createPartPanel(ctx) {
       else if (!job.part) why = "There is no analyzed part.";
       genButton.disabled = !!why || state.busy;
       genButton.title = job.programs ? "Plan the operations again and write new G-code" : "";
-      genButton.classList.toggle("primary", !dirty);
+      genButton.classList.toggle("primary", !dirty && !job.programs);
+      reButton.classList.toggle("primary", dirty);
       reason.textContent = why || (job.programs ? "Regenerating plans again and replaces your operation edits." : "");
     },
   };

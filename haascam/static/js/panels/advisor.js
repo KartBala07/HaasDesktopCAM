@@ -1,16 +1,25 @@
 // Orientation advisor: checks orientations after a part is analyzed and shows
-// the recommended setup with a diagram and a comparison table (DESIGN.md section 10).
+// the recommended setup with a drawing and a comparison table (DESIGN.md section 10).
 
 import { h, clear, fix, state as stateTag, count, icon } from "../dom.js";
 import { state, isRunning } from "../store.js";
 import { api } from "../api.js";
 import { stockDiagram } from "../stock.js";
 
+function skeletonLines() {
+  const line = (width) => h("span", { class: `sp-skel sp-skel-${width}` });
+  return h("div", { class: "sp-skeleton advisor-skeleton", "aria-hidden": "true" },
+    h("div", { class: "sp-skeleton-row" }, line("mid")),
+    h("div", { class: "sp-skeleton-row" }, line("wide"), line("short")),
+    h("div", { class: "sp-skeleton-row" }, line("mid"), line("narrow")));
+}
+
 export function createAdvisor(ctx, { use }) {
   const el = h("div", { class: "advisor" });
   let renderedKey = null;
   let pendingKey = null;
   let token = 0;
+  let compareOpen = false;
   const cache = new Map(); // orientation key -> { list } | { error }
 
   const keyFor = (job) => {
@@ -67,21 +76,35 @@ export function createAdvisor(ctx, { use }) {
     render(job, key, running);
   }
 
+  function restoreFocus(children, key) {
+    if (!key) return;
+    const next = [...children.querySelectorAll("[data-focus]")].find((n) => n.dataset.focus === key);
+    if (next && !next.disabled) next.focus({ preventScroll: true });
+  }
+
   function render(job, key, running) {
+    const active = document.activeElement;
+    const focusKey = active && el.contains(active) && active.dataset ? active.dataset.focus || "" : "";
     const entry = cache.get(key);
     if (!entry) {
-      clear(el).append(h("p", { class: "muted advisor-status", role: "status" }, "Checking orientations..."));
+      const box = h("div", { class: "advisor-state" },
+        h("p", { class: "muted advisor-status", role: "status" }, "Checking orientations..."),
+        skeletonLines());
+      clear(el).append(box);
+      restoreFocus(box, focusKey);
       return;
     }
     if (entry.error) {
       delete el.dataset.fit;
-      clear(el).append(h("p", { class: "field-error" }, entry.error));
+      const box = h("div", { class: "advisor-state" }, h("p", { class: "field-error" }, stateTag("error", entry.error)));
+      clear(el).append(box);
+      restoreFocus(box, focusKey);
       return;
     }
     const list = entry.list || [];
     if (!list.length) {
       delete el.dataset.fit;
-      clear(el).append(h("p", { class: "muted" }, "No orientation suggestions."));
+      clear(el).append(h("p", { class: "muted advisor-status" }, "No orientation suggestions."));
       return;
     }
     const rec = list.find((o) => o.recommended) || list[0];
@@ -107,14 +130,16 @@ export function createAdvisor(ctx, { use }) {
         controls.push(h("p", { class: "hint" }, "Orientation set in the settings below. Press Re-analyze to apply it."));
       } else if (rec.recommended || rec.fits) {
         controls.push(
-          h("button", { type: "button", class: "primary advisor-use", onclick: () => use(rec) }, "Use this orientation"),
+          h("button", { type: "button", class: "advisor-use", dataset: { focus: "advisor-use" }, onclick: () => use(rec) }, "Use this orientation"),
           h("p", { class: "hint" }, "Puts the face up and rotation into the settings below; then press Re-analyze."),
         );
       }
     }
 
     const reasons = rec.reasons?.length
-      ? h("ul", { class: "advisor-reasons" }, rec.reasons.map((r) => h("li", null, icon("ok"), h("span", null, r))))
+      ? h("ul", { class: "advisor-reasons" }, rec.reasons.map((r) => h("li", null,
+        rec.fits ? icon("ok") : h("span", { class: "reason-mark", "aria-hidden": "true" }),
+        h("span", null, r))))
       : null;
 
     const cautions = rec.cautions?.length
@@ -163,23 +188,28 @@ export function createAdvisor(ctx, { use }) {
             h("td", { class: "num mono" }, `${fix(o.thin_wall_ratio ?? 0, 2)}x`),
             h("td", { class: "num mono" }, o.unreachable_count),
             h("td", null, o.fits ? stateTag("ok", "Fits") : stateTag("error", "Too big")),
-            h("td", null, h("button", { type: "button", onclick: () => use(o) }, "Use")));
+            h("td", null, h("button", { type: "button", dataset: { focus: `use-${o.up_axis}-${o.rotate_z}` }, onclick: () => use(o) }, "Use")));
         }))));
+
+    const body = h("div", { class: "advisor-body" });
 
     el.dataset.fit = list.some((o) => o.fits) ? "yes" : "none";
     clear(el).append(
-      h("div", { class: "advisor-body" },
-        h("div", { class: "advisor-text" },
-          h("div", { class: "advisor-verdict" }, h("span", { class: "pill" }, verdict)),
-          h("p", { class: "advisor-orientation" }, `Model ${rec.up_axis} face up, rotated ${rec.rotate_z} deg`),
-          ...controls,
-          reasons,
-          cautions,
-          facts),
-        h("figure", { class: "advisor-figure" }, diagram)),
-      h("details", { class: "advisor-compare" },
-        h("summary", null, "Compare all orientations"),
-        table));
+      h("div", { class: "advisor-state" },
+        body,
+        h("details", { class: "advisor-compare", open: compareOpen, ontoggle: (e) => { compareOpen = e.currentTarget.open; } },
+          h("summary", { dataset: { focus: "compare" } }, "Compare all orientations"),
+          table)));
+    body.append(
+      h("div", { class: "advisor-text" },
+        h("p", { class: "advisor-verdict" }, verdict),
+        h("p", { class: "advisor-orientation" }, `Model ${rec.up_axis} face up, rotated ${rec.rotate_z} deg`),
+        ...controls,
+        reasons,
+        cautions,
+        facts),
+      h("figure", { class: "advisor-figure" }, diagram));
+    restoreFocus(el, focusKey);
   }
 
   return { el, update };

@@ -1,5 +1,7 @@
-// Stock plan card and the isometric stock/part diagram (DESIGN.md section 10).
+// Stock plan card and the dimensioned stock/part drawing (DESIGN.md section 10).
 // Everything is drawn with CSS-variable colours; lengths are inches.
+// The drawing uses the same language as the Home quick-stock drawing:
+// 1.5px stock outline, hatched part, thin dimension lines, mono labels.
 
 import { h, clear, fix, mm, state as stateTag, icon } from "./dom.js";
 import { term, GLOSSARY } from "./glossary.js";
@@ -36,7 +38,7 @@ function axisNames(short) {
 
 /**
  * Stock plan card. plan comes from GET /api/jobs/{id}/stock-plan or POST /api/stock-plan.
- * opts: { up_axis, fixture_height, compact }
+ * opts: { up_axis, fixture_height, showDiagram }
  */
 export function stockCard(plan, opts = {}) {
   const min = plan.minimum;
@@ -56,7 +58,7 @@ export function stockCard(plan, opts = {}) {
   const dims = h("div", { class: "stock-dims" }, dim("x", 0), dim("y", 1), dim("z", 2));
 
   const margin = plan.margin_min;
-  const xy = h("div", { class: "stock-breakdown" },
+  const xy = h("div", { class: "stock-xy" },
     h("p", { class: "xy" },
       "X = ", fix(plan.part[0], 3), " part + 2 x ", fix(margin, 3), " ", tip("stock_margin", "margin per side"),
       " = ", h("strong", null, `${fix(min[0], 3)} in`)),
@@ -69,18 +71,17 @@ export function stockCard(plan, opts = {}) {
   const stack = h("div", { class: "stock-z-stack", role: "img", "aria-label": `Z stock from top to bottom: ${plan.z_parts.map((p) => `${p.label} ${fix(p.value, 3)} in`).join(", ")}` },
     plan.z_parts.map((p) => {
       const px = Math.max(15, Math.round((p.value / totalZ) * 76));
-      return h("div", { class: `stock-z-seg seg-${p.key}`, style: `height:${px}px`, title: `${p.label} ${fix(p.value, 3)} in` },
-        `${p.key === "top" ? "face" : p.key === "part" ? "part" : p.key === "gap" ? "gap" : "grip"} ${fix(p.value, 3)}`);
+      return h("div", { class: `stock-z-seg seg-${p.key}`, style: `height:${px}px`, title: `${p.label} ${fix(p.value, 3)} in` });
     }));
 
   const zTable = h("div", { class: "stock-z-table" },
     h("ul", null, plan.z_parts.map((p) => {
       const [key, fallback] = Z_TIPS[p.key] || [p.key, p.label];
       return h("li", null,
-        h("span", null, h("span", { class: `swatch sw-${p.key}`, "aria-hidden": "true" }), tip(key, p.label || fallback)),
+        h("span", { class: "z-name" }, h("span", { class: `swatch sw-${p.key}`, "aria-hidden": "true" }), tip(key, p.label || fallback)),
         h("span", { class: "v" }, `${fix(p.value, 3)} in / ${mm(p.value)} mm`));
     })),
-    h("p", { class: "muted", style: "margin:0" }, `Z = ${fix(min[2], 3)} in`));
+    h("p", { class: "muted z-total" }, `Z = ${fix(min[2], 3)} in`));
 
   const verdict = plan.ok
     ? stateTag("ok", "This job is set up for this block")
@@ -134,34 +135,28 @@ export function stockCard(plan, opts = {}) {
   return h("div", { class: "stock-card" },
     h("p", { class: "stock-headline" }, "Cut your stock to at least"),
     dims,
-    verdict,
+    h("p", { class: "stock-verdict" }, verdict),
     currentLine,
-    h("div", { class: "stock-z nested-block" }, stack, zTable),
-    h("div", { class: "stock-breakdown nested-block" }, xy, notes),
+    h("div", { class: "stock-z" }, stack, zTable),
+    h("div", { class: "stock-breakdown" }, xy, notes),
     warning,
     diagram ? h("figure", { class: "advisor-figure" }, diagram) : null,
     h("div", { class: "stock-actions" }, copyButton, copied));
 }
 
-// ---------------- isometric diagram ----------------
+// ---------------- dimensioned stock drawing ----------------
 
-const COS30 = 0.8660254;
-
-/** Same isometric feel as the 3D view: X to the lower right, Y to the upper right, Z up. */
-function isoRaw(x, y, z) {
-  return [(x + y) * COS30, (x - y) * 0.5 - z];
-}
-
-const clampN = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+const CHAR_W = 7.3; // Geist Mono at 12px, with a little slack
+let diagramSeq = 0;
 
 /**
- * Isometric diagram of stock, part, grip stock and fixture (vise or board).
- * G54 X0 Y0 Z0 is the front-left corner of the stock top (left-most in this view).
+ * Top and front views of the stock with the part inside, G54-style dimension
+ * lines like the Home drawing, the workholding in the front view and mono labels.
  * opts: { stock:[x,y,z], part:[x,y,z], workholding, grip, top, upAxis, fixtureHeight }
  */
 export function stockDiagram(opts) {
-  const stock = opts.stock;
-  const part = opts.part;
+  const stock = opts.stock || [1, 1, 1];
+  const part = opts.part || [1, 1, 1];
   const vise = opts.workholding === "vise";
   const sx = Math.max(0.001, stock[0] || 0);
   const sy = Math.max(0.001, stock[1] || 0);
@@ -169,196 +164,136 @@ export function stockDiagram(opts) {
   const grip = vise ? Math.max(0, opts.grip ?? 0.2) : 0;
   const top = Math.max(0, opts.top ?? 0.02);
 
-  // Drawn geometry: proportions clamped so flat or long parts stay readable.
-  const maxRaw = Math.max(sx, sy, sz, 0.001);
-  const span = 4.6;
-  const X = clampN(sx / maxRaw, 0.28, 1) * span;
-  const Y = clampN(sy / maxRaw, 0.28, 1) * span;
-  const zBase = clampN(sz / maxRaw, 0.24, 0.68) * span;
-  const rawTop = Math.min(top, sz);
-  const rawPart = clampN(part[2] || 0.001, 0.001, Math.max(0.001, sz - rawTop));
-  const rawGrip = vise ? clampN(grip, 0, Math.max(0, sz - rawTop - rawPart)) : 0;
-  const rawGap = vise ? Math.max(0, sz - rawTop - rawPart - rawGrip) : 0;
-  const rawBottom = vise ? 0 : Math.max(0, sz - rawTop - rawPart);
-  const band = (raw, min) => Math.max(min, (raw / sz) * zBase);
-  const hTop = band(rawTop, 0.16);
-  const hPart = band(rawPart, 0.95);
-  const hGrip = vise ? band(rawGrip, 0.48) : 0;
-  const hGap = vise ? band(rawGap, 0.16) : 0;
-  const hBottom = vise ? 0 : band(rawBottom, 0.34);
-  const H = vise ? hTop + hPart + hGap + hGrip : hTop + hPart + hBottom;
-  const partTop = H - hTop;
-  const partBottom = vise ? hGrip + hGap : hBottom;
-  const jawTop = hGrip;
+  const W = 240;
+  const X0 = 10; // room for the left vise jaw
+  const TOP_Y = 4;
+  const TOP_MAX = 64;
+  const FRONT_MAX = 48;
+  const JAW_W = 7;
+  const BED_H = 6;
+  const BOARD_H = 8;
+  const FRONT_GAP = 22;
+  const NOTE_LINE = 16;
 
-  const jawThk = 0.7;
-  const jawOver = 1.0;
-  const bedZ = -0.42;
-  const arrowLen = 0.85;
-  const arrowZL = 0.78;
+  const kids = [];
+  const line = (x1, y1, x2, y2, cls) => s("line", { x1, y1, x2, y2, class: cls || "dim-line" });
+  const arrowX = (x, y, len, dir) => s("polygon", {
+    points: `${x},${y} ${x + len * dir},${y - len * 0.45} ${x + len * dir},${y + len * 0.45}`,
+    class: "dim-arrow",
+  });
+  const arrowY = (x, y, len, dir) => s("polygon", {
+    points: `${x},${y} ${x - len * 0.45},${y + len * dir} ${x + len * 0.45},${y + len * dir}`,
+    class: "dim-arrow",
+  });
+  const text = (x, y, value, anchor, cls) => s("text", {
+    x, y, "text-anchor": anchor, class: cls || "dim-text",
+  }, value);
 
-  const minX = vise ? -jawOver : -0.6;
-  const maxX = X + (vise ? jawOver : 0.6);
-  const minY = vise ? -jawThk : -0.6;
-  const maxY = Y + (vise ? jawThk : 0.6);
+  const xLabel = `X ${fix(sx, 3)}`;
+  const yLabel = `Y ${fix(sy, 3)}`;
+  const zLabel = `Z ${fix(sz, 3)}`;
+  const labelChars = Math.max(xLabel.length, yLabel.length, zLabel.length);
+  // Room on the right for the Y/Z dimension line and its label.
+  const maxW = Math.max(40, W - X0 - (12 + 8 + labelChars * CHAR_W + 4));
 
-  const padL = 26, padR = 26, padT = 27, padB = 31;
-  const vbW = 260, vbH = 200;
-  const boxW = vbW - padL - padR;
-  const boxH = vbH - padT - padB;
-  const fitPoints = [];
-  for (const x of [minX, maxX]) for (const y of [minY, maxY]) for (const z of [bedZ, H]) fitPoints.push([x, y, z]);
-  fitPoints.push([0, 0, H], [arrowLen, 0, H], [0, arrowLen, H], [0, 0, H + arrowZL]);
-  let loU = Infinity, hiU = -Infinity, loV = Infinity, hiV = -Infinity;
-  for (const [x, y, z] of fitPoints) {
-    const [u, v] = isoRaw(x, y, z);
-    loU = Math.min(loU, u); hiU = Math.max(hiU, u);
-    loV = Math.min(loV, v); hiV = Math.max(hiV, v);
-  }
-  const scale = Math.min(boxW / Math.max(hiU - loU, 1e-6), boxH / Math.max(hiV - loV, 1e-6));
-  const offU = padL + (boxW - (hiU - loU) * scale) / 2 - loU * scale;
-  const offV = padT + (boxH - (hiV - loV) * scale) / 2 - loV * scale;
-  const P = (x, y, z) => {
-    const [u, v] = isoRaw(x, y, z);
-    return [u * scale + offU, v * scale + offV];
-  };
-  const pts = (list) => list.map(([x, y, z]) => P(x, y, z).map((n) => n.toFixed(2)).join(",")).join(" ");
-  const f2 = (n) => n.toFixed(2);
+  let scale = Math.min(maxW / sx, TOP_MAX / sy, FRONT_MAX / sz);
+  let wS = sx * scale;
+  let hT = sy * scale;
+  let hF = sz * scale;
+  let clamped = false;
+  if (wS < 8) { wS = 8; clamped = true; }
+  if (hT < 8) { hT = 8; clamped = true; }
+  if (hF < 8) { hF = 8; clamped = true; }
 
-  const flat = [];
+  const yTop = TOP_Y;
+  const dimY = yTop + hT + 14;
+  const xLabelY = dimY + 14;
+  const yFront = xLabelY + 4 + FRONT_GAP;
+  const frontBottom = yFront + hF;
+  const fixtureBottom = frontBottom + (vise ? BED_H : BOARD_H);
 
-  // Visible faces from this view: top (z1), plane x=x0 (left), plane y=y0 (right).
-  const pushBox = (x0, x1, y0, y1, z0, z1, cls, edgeCls) => {
-    const face = (name, poly) => flat.push(s("polygon", {
-      points: pts(poly),
-      class: (typeof cls === "string" ? cls : cls[name]) || cls.all,
-    }));
-    face("top", [[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]]);
-    face("left", [[x0, y0, z0], [x0, y1, z0], [x0, y1, z1], [x0, y0, z1]]);
-    face("right", [[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]]);
-    if (edgeCls) {
-      const edges = [
-        [[x0, y1, z0], [x0, y1, z1]],
-        [[x0, y0, z1], [x0, y1, z1]],
-        [[x0, y0, z0], [x0, y0, z1]],
-        [[x0, y0, z1], [x1, y0, z1]],
-        [[x1, y0, z0], [x1, y0, z1]],
-      ];
-      for (const [a, b] of edges) {
-        const [ax, ay] = P(...a);
-        const [bx, by] = P(...b);
-        flat.push(s("line", { x1: f2(ax), y1: f2(ay), x2: f2(bx), y2: f2(by), class: edgeCls }));
-      }
-    }
-  };
+  const notes = [];
+  if (vise && grip > 0) notes.push(`Grip ${fix(grip, 3)} in`);
+  if (opts.upAxis) notes.push(`Up: model ${opts.upAxis}`);
+  if (clamped) notes.push("Not to scale");
+  const notesTop = fixtureBottom + 14;
+  const contentBottom = notes.length ? notesTop + (notes.length - 1) * NOTE_LINE + 5 : fixtureBottom;
+  const H = Math.ceil(contentBottom + 2);
 
-  const pX = X * clampN((part[0] || 0.001) / sx, 0.05, 1);
-  const pY = Y * clampN((part[1] || 0.001) / sy, 0.05, 1);
-  const px0 = (X - pX) / 2;
-  const py0 = (Y - pY) / 2;
-
-  // 1. vise bed (or the flat sacrificial board on board workholding), no jaws on a board
+  // fixture first, so the stock outline sits on top of it
   if (vise) {
-    pushBox(-jawOver - 0.12, X + jawOver + 0.12, -jawThk - 0.16, Y + jawThk + 0.16, bedZ, 0, "adv-bed", "adv-fixture-edge");
-    // 2. back jaw at max Y
-    pushBox(-jawOver, X + jawOver, Y, Y + jawThk, 0, jawTop, "adv-fixture", "adv-fixture-edge");
+    const gripPx = Math.min(hF, grip * scale);
+    const jawTop = frontBottom - gripPx;
+    const jawH = fixtureBottom - jawTop;
+    kids.push(s("rect", { x: X0 - JAW_W, y: jawTop, width: JAW_W, height: jawH, class: "sd-fixture" }));
+    kids.push(s("rect", { x: X0 + wS, y: jawTop, width: JAW_W, height: jawH, class: "sd-fixture" }));
+    if (gripPx > 0) kids.push(line(X0, jawTop, X0 + wS, jawTop, "sd-grip-line"));
   } else {
-    pushBox(-0.6, X + 0.6, -0.6, Y + 0.6, bedZ, 0, "adv-board", "adv-fixture-edge");
+    kids.push(s("rect", { x: X0 - 6, y: frontBottom, width: wS + 12, height: BOARD_H, class: "sd-fixture" }));
   }
 
-  // 3. translucent stock with dashed outline, grip block inside the jaws
-  pushBox(0, X, 0, Y, 0, H, "adv-stock-face");
-  const stockCorners = [];
-  for (const x of [0, X]) for (const y of [0, Y]) for (const z of [0, H]) stockCorners.push(P(x, y, z));
-  const stockEdges = [
-    [0, 1], [2, 3], [4, 5], [6, 7],
-    [0, 2], [1, 3], [4, 6], [5, 7],
-    [0, 4], [1, 5], [2, 6], [3, 7],
-  ];
-  for (const [a, b] of stockEdges) {
-    flat.push(s("line", {
-      x1: f2(stockCorners[a][0]), y1: f2(stockCorners[a][1]),
-      x2: f2(stockCorners[b][0]), y2: f2(stockCorners[b][1]),
-      class: "adv-stock-edge",
-    }));
-  }
-  if (vise && grip > 0 && hGrip > 0) {
-    pushBox(0, X, 0, Y, 0, jawTop, "adv-grip");
-  }
+  // part inside the stock, centred in X and Y, below the top face by the facing allowance
+  const wP = Math.min(wS, Math.max(2, (part[0] || 0.001) * scale));
+  const hTP = Math.min(hT, Math.max(2, (part[1] || 0.001) * scale));
+  const hFP = Math.min(hF, Math.max(2, (part[2] || 0.001) * scale));
+  const px = X0 + (wS - wP) / 2;
+  const pTopY = yTop + (hT - hTP) / 2;
+  const topOffset = Math.min(Math.max(0, hF - hFP), top * scale);
+  const pFrontY = yFront + topOffset;
 
-  // 4. part block, solid faces in three tones
-  pushBox(px0, px0 + pX, py0, py0 + pY, partBottom, partTop,
-    { top: "adv-part-top", left: "adv-part-left", right: "adv-part-right" }, "adv-part-edge");
+  const hatchId = `adv-hatch-${++diagramSeq}`;
+  kids.push(s("defs", null, s("pattern", {
+    id: hatchId, class: "dim-hatch", width: 5, height: 5,
+    patternUnits: "userSpaceOnUse", patternTransform: "rotate(45)",
+  }, s("line", { x1: 0, y1: 0, x2: 0, y2: 5, class: "dim-hatch-line" }))));
+  kids.push(s("rect", { x: X0, y: yTop, width: wS, height: hT, class: "dim-stock" }));
+  kids.push(s("rect", { x: px, y: pTopY, width: wP, height: hTP, class: "dim-part", fill: `url(#${hatchId})` }));
+  kids.push(s("rect", { x: X0, y: yFront, width: wS, height: hF, class: "dim-stock" }));
+  kids.push(s("rect", { x: px, y: pFrontY, width: wP, height: hFP, class: "dim-part", fill: `url(#${hatchId})` }));
 
-  // 5. front jaw at min Y, translucent so the grip shows through it
-  if (vise) {
-    pushBox(-jawOver, X + jawOver, -jawThk, 0, 0, jawTop, "adv-jaw-front", "adv-fixture-edge");
-  }
+  // dimension lines
+  const lx = Math.min(5, Math.max(2, wS / 3));
+  const ly = Math.min(5, Math.max(2, hT / 3));
+  const lz = Math.min(5, Math.max(2, hF / 3));
+  const dimX = X0 + wS + 12;
+  const extX = X0 + wS + (vise ? JAW_W + 2 : 3);
+  const rightLabel = (dimLineX, y, value) => {
+    const est = String(value).length * CHAR_W;
+    if (dimLineX + 8 + est > W - 4) return text(W - 4, y, value, "end");
+    return text(dimLineX + 8, y, value, "start");
+  };
 
-  // axis arrows from the G54 front-left corner of the stock top (left-most top corner)
-  const origin = P(0, 0, H);
-  flat.push(s("circle", { cx: f2(origin[0]), cy: f2(origin[1]), r: "2.4", class: "adv-origin" }));
-  const axes = [["X", [arrowLen, 0, H]], ["Y", [0, arrowLen, H]], ["Z", [0, 0, H + arrowZL]]];
-  for (const [name, tip3] of axes) {
-    const tip2 = P(...tip3);
-    const dx = tip2[0] - origin[0];
-    const dy = tip2[1] - origin[1];
-    const len = Math.hypot(dx, dy) || 1;
-    const ux = dx / len, uy = dy / len;
-    flat.push(s("line", {
-      x1: f2(origin[0]), y1: f2(origin[1]), x2: f2(tip2[0]), y2: f2(tip2[1]), class: "adv-axis",
-    }));
-    const bx = tip2[0] - ux * 7, by = tip2[1] - uy * 7;
-    const nx = -uy, ny = ux;
-    flat.push(s("polygon", {
-      points: [
-        `${f2(tip2[0])},${f2(tip2[1])}`,
-        `${f2(bx + nx * 3)},${f2(by + ny * 3)}`,
-        `${f2(bx - nx * 3)},${f2(by - ny * 3)}`,
-      ].join(" "),
-      class: "adv-axis-head",
-    }));
-    const lx = clampN(tip2[0] + ux * 14, 10, vbW - 10);
-    const ly = clampN(tip2[1] + uy * 14 + 4, 14, vbH - 8);
-    flat.push(s("text", { x: f2(lx), y: f2(ly), "text-anchor": "middle", class: "adv-label" }, name));
-  }
+  // X: shared horizontal dimension line under the top view.
+  kids.push(line(X0, yTop + hT + 3, X0, dimY + 3), line(X0 + wS, yTop + hT + 3, X0 + wS, dimY + 3));
+  kids.push(line(X0, dimY, X0 + wS, dimY), arrowX(X0, dimY, lx, 1), arrowX(X0 + wS, dimY, lx, -1));
+  const half = (xLabel.length * CHAR_W) / 2;
+  let cx = X0 + wS / 2;
+  if (cx + half > W - 4) cx = W - 4 - half;
+  if (cx - half < 4) cx = 4 + half;
+  kids.push(text(cx, xLabelY, xLabel, "middle"));
+  // Y: right of the top view.
+  kids.push(line(extX, yTop, dimX + 3, yTop), line(extX, yTop + hT, dimX + 3, yTop + hT));
+  kids.push(line(dimX, yTop, dimX, yTop + hT), arrowY(dimX, yTop, ly, 1), arrowY(dimX, yTop + hT, ly, -1));
+  kids.push(rightLabel(dimX, yTop + hT / 2 + 4, yLabel));
+  // Z: right of the front view, same X alignment and scale.
+  kids.push(line(extX, yFront, dimX + 3, yFront), line(extX, frontBottom, dimX + 3, frontBottom));
+  kids.push(line(dimX, yFront, dimX, frontBottom), arrowY(dimX, yFront, lz, 1), arrowY(dimX, frontBottom, lz, -1));
+  kids.push(rightLabel(dimX, yFront + hF / 2 + 4, zLabel));
 
-  // G54 near the origin, above-left in free space
-  flat.push(s("text", {
-    x: f2(clampN(origin[0] - 8, 4, vbW - 30)),
-    y: f2(clampN(origin[1] - 10, 14, vbH - 8)),
-    "text-anchor": "end",
-    class: "adv-label-g54",
-  }, "G54"));
+  notes.forEach((note, i) => kids.push(text(X0, notesTop + i * NOTE_LINE, note, "start", "dim-note")));
 
-  if (opts.upAxis) {
-    flat.push(s("text", { x: vbW - 5, y: 14, "text-anchor": "end", class: "adv-label-note" }, `Up: model ${opts.upAxis}`));
-  }
-  if (vise && grip > 0) {
-    const labelX = vbW - 5;
-    const labelY = vbH - 7;
-    const [tx, ty] = P(X * 0.55, 0, Math.max(0.08, jawTop * 0.5));
-    flat.push(s("line", {
-      x1: f2(Math.max(labelX - 96, tx + 8)), y1: f2(labelY - 4),
-      x2: f2(tx), y2: f2(ty),
-      class: "adv-leader",
-    }));
-    flat.push(s("text", { x: labelX, y: labelY, "text-anchor": "end", class: "adv-label-note" },
-      `Grip ${fix(grip, 3)} in`));
-  }
-
-  const aria = `Isometric diagram of a ${fix(sx, 3)} x ${fix(sy, 3)} x ${fix(sz, 3)} inch stock block held in ${vise ? "a vise" : "on a flat sacrificial board"}, `
-    + `with the ${fix(part[0], 3)} x ${fix(part[1], 3)} x ${fix(part[2], 3)} inch part inside`
-    + (vise ? ` and ${fix(grip, 3)} inch of grip stock held between the jaws below it` : "")
+  const aria = `Stock drawing of a ${fix(sx, 3)} x ${fix(sy, 3)} x ${fix(sz, 3)} inch stock block held in ${vise ? "a vise" : "on a flat sacrificial board"}, `
+    + `with the ${fix(part[0], 3)} x ${fix(part[1], 3)} x ${fix(part[2], 3)} inch part inside, shown from the top and the front`
+    + (vise && grip > 0 ? ` and ${fix(grip, 3)} inch of grip stock held between the jaws below it` : "")
     + (opts.upAxis ? `, model ${opts.upAxis} face up` : "")
-    + ". G54 X0 Y0 Z0 is at the front-left corner of the stock top; X runs to the lower right, Y to the upper right (back), Z up.";
+    + ". Dimension lines give the stock size.";
 
   return s("svg", {
-    viewBox: `0 0 ${vbW} ${vbH}`,
+    viewBox: `0 0 ${W} ${H}`,
     role: "img",
     "aria-label": aria,
     class: "stock-diagram",
-  }, ...flat);
+  }, ...kids);
 }
 
 /** Clear and re-fill a container with the stock card. */

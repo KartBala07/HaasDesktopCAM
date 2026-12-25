@@ -127,8 +127,7 @@ const modeSelect = h("select", { "aria-label": "What to export", onchange: () =>
   h("option", { value: "per_tool" }, "One file per tool"));
 const exportButton = h("button", { type: "button", class: "primary", "aria-describedby": "export-reason", onclick: () => actions.exportJob(state.exportMode) }, "Export");
 const exportReason = h("p", { id: "export-reason", class: "export-reason" });
-$("status-strip").append(findingsButton, h("div", { class: "export" }, modeSelect, exportButton), exportReason);
-$("status-strip").prepend($("ask")); // one docked bar: Ask and the findings/export row
+$("status-strip").append(findingsButton, exportReason, $("ask"), h("div", { class: "export" }, modeSelect, exportButton));
 
 // Steps that are honestly finished, from the job's own state.
 function tabDone(key, job) {

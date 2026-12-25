@@ -1,6 +1,6 @@
 // "Ask about this setup": the operator assistant. The element persists so typing survives polls.
 
-import { h, clear, tierBadge } from "../dom.js";
+import { h, clear, tierBadge, state as stateTag } from "../dom.js";
 import { state } from "../store.js";
 import { api } from "../api.js";
 
@@ -31,18 +31,24 @@ export function createAsk(root) {
       render();
     },
   }, input, button);
-  root.append(h("details", { class: "ask" }, h("summary", null, "Ask about this setup"), answers, form));
+  root.append(h("details", { class: "ask" },
+    h("summary", null, "Ask about this setup"),
+    h("div", { class: "ask-panel" }, answers, form)));
 
   let shownFor = null;
   function render() {
     clear(answers);
-    for (const e of history.get(state.jobId) || []) {
+    const entries = history.get(state.jobId) || [];
+    if (!entries.length) {
+      answers.append(h("p", { class: "answers-empty muted" }, "No questions yet for this job."));
+    }
+    for (const e of entries) {
       answers.append(h("div", { class: "answer" },
         h("p", { class: "question" }, e.question),
         e.error
-          ? h("p", { class: "field-error" }, e.error)
+          ? h("p", { class: "answer-error" }, stateTag("error", e.error))
           : e.answer === undefined
-            ? h("p", { class: "muted" }, "Waiting for an answer...")
+            ? h("p", { class: "answer-pending muted", role: "status" }, stateTag("running", "Waiting for an answer..."))
             : [h("p", { class: "answer-text" }, e.answer),
               h("p", { class: "answered-by muted" }, "Answered by ", tierBadge(e.tier), " ",
                 h("span", { class: "mono" }, e.tier === "rules" ? "no model call" : e.model || ""))]));

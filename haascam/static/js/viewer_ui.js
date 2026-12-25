@@ -51,7 +51,8 @@ export function createViewerUI(host, { toolByNumber, onLine }) {
   speed.value = "45";
   const readout = h("output", { class: "viewer-readout" });
   const scrub = h("div", { class: "viewer-scrub", hidden: true },
-    h("div", { class: "row" }, playButton, slider, speed, toolSelect),
+    h("div", { class: "row scrub-track" }, playButton, slider),
+    h("div", { class: "row scrub-selects" }, speed, toolSelect),
     readout);
   host.append(viewButtons, legend, scrub);
 

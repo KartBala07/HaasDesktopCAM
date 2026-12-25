@@ -44,63 +44,78 @@ export function findingItem(f, ctx, opts = {}) {
 
 export function createDrawer(ctx, root) {
   let signature = "";
-  const body = h("div", { class: "drawer-body stack" });
+  const body = h("div", { class: "drawer-body" });
   const close = h("button", { type: "button", onclick: () => ctx.actions.toggleFindings(false) }, "Close");
-  root.append(h("div", { class: "drawer-head" }, h("h2", null, "Findings and safety checks"), close), body);
+  root.append(h("div", { class: "drawer-head" }, h("h2", null, "Findings"), close), body);
   root.setAttribute("role", "region");
-  root.setAttribute("aria-label", "Findings and safety checks");
+  root.setAttribute("aria-label", "Findings");
   root.addEventListener("keydown", (e) => e.key === "Escape" && ctx.actions.toggleFindings(false));
 
   function render() {
     const job = state.job;
-    const findings = job?.findings || [];
+    const findings = [...(job?.findings || [])].sort(bySeverity);
     const acked = ackedCodes(job);
-    const groups = new Map();
-    for (const f of [...findings].sort(bySeverity)) {
+    const codeCounts = new Map();
+    for (const f of findings) {
       const key = `${f.severity}|${f.code}`;
-      if (!groups.has(key)) groups.set(key, []);
-      groups.get(key).push(f);
+      codeCounts.set(key, (codeCounts.get(key) || 0) + 1);
     }
     const c = findingCounts(job);
     clear(body);
 
-    body.append(h("p", { class: "summary-line" },
-      h("span", { class: "pill" }, stateTag(c.errors ? "error" : "ok", count(c.errors, "error"))),
-      h("span", { class: "pill" }, stateTag(c.warnings ? "warning" : "ok", count(c.warnings, "warning"))),
-      c.warnings ? h("span", { class: "pill" }, c.unacked ? `${c.unacked} not acknowledged` : "all acknowledged") : null,
-      c.notes ? h("span", { class: "pill" }, count(c.notes, "note")) : null));
+    const summary = h("p", { class: "findings-summary muted" });
+    const bits = [
+      h("span", null, count(c.errors, "error")),
+      h("span", null, count(c.warnings, "warning")),
+      c.warnings ? h("span", null, c.unacked ? `${c.unacked} to acknowledge` : "all acknowledged") : null,
+      c.notes ? h("span", null, count(c.notes, "note")) : null,
+    ].filter(Boolean);
+    bits.forEach((bit, i) => {
+      if (i) summary.append(" · ");
+      summary.append(bit);
+    });
+    body.append(summary);
 
-    if (!groups.size) body.append(h("div", { class: "card" }, h("p", { class: "muted" }, "No findings.")));
-
-    for (const [key, list] of groups) {
-      const { severity, code } = list[0];
-      const done = severity === "warning" && acked.has(code);
-      body.append(h("section", { class: `finding-group card${done ? " acked" : ""}`, dataset: { group: key } },
-        h("div", { class: "finding-group-head" },
-          h("span", { class: `pill${severity === "error" ? " is-error" : severity === "warning" ? " is-warn" : ""}` }, stateTag(severity)),
-          severity === "warning"
-            ? done
-              ? h("p", { class: "ack-state" }, stateTag("ok", "Acknowledged"))
-              : h("button", { type: "button", class: "ack", disabled: state.busy || isRunning(),
-                "aria-label": `Acknowledge ${list.length > 1 ? `all ${list.length} ` : ""}${code}`,
-                onclick: () => ctx.actions.acknowledge(code) },
-                list.length > 1 ? `Acknowledge all ${list.length}` : "Acknowledge")
-            : null),
-        h("ul", { class: "findings" }, list.map((f) => findingItem(f, ctx, { showSeverity: false }))),
-        severity === "error" ? h("p", { class: "ack-state muted" }, "Errors block export and cannot be acknowledged.") : null));
+    if (!findings.length) {
+      body.append(h("div", { class: "drawer-empty", role: "status" },
+        stateTag("ok", "No findings"),
+        h("p", { class: "muted" }, "No errors, warnings, or notes for this job.")));
+    } else {
+      const list = h("ul", { class: "findings drawer-findings" });
+      for (const f of findings) {
+        const total = codeCounts.get(`${f.severity}|${f.code}`) || 1;
+        const done = f.severity === "warning" && acked.has(f.code);
+        const ack = f.severity !== "warning"
+          ? null
+          : done
+            ? h("span", { class: "ack-state" }, stateTag("ok", "Acknowledged"))
+            : h("button", { type: "button", class: "ack", disabled: state.busy || isRunning(),
+              "aria-label": `Acknowledge ${total > 1 ? `all ${total} ` : ""}${f.code}`,
+              onclick: () => ctx.actions.acknowledge(f.code) },
+              total > 1 ? `Acknowledge all ${total}` : "Acknowledge");
+        list.append(h("li", { class: `finding finding-${f.severity} has-sev drawer-finding` },
+          stateTag(f.severity),
+          h("div", { class: "finding-body" },
+            h("p", { class: "finding-message" }, f.message),
+            h("p", { class: "finding-meta" }, h("code", null, f.code), h("span", null, f.source), links(f, ctx)),
+            calibrateButton(uncalibratedTool(f), ctx)),
+          ack ? h("div", { class: "finding-ack" }, ack) : null));
+      }
+      body.append(list);
+      if (c.errors) body.append(h("p", { class: "drawer-note muted" }, "Errors block export and cannot be acknowledged."));
     }
 
-    body.append(h("div", { class: "card" }, safetyCard(job, findings)));
+    body.append(h("section", { class: "drawer-section" }, safetySection(job, findings)));
   }
 
-  function safetyCard(job, findings) {
+  function safetySection(job, findings) {
     const checks = job?.validation?.checks;
     if (!checks) {
-      return [h("h2", { class: "card-title" }, "Safety checks on the G-code"),
+      return [h("h3", { class: "drawer-section-title" }, "Safety checks on the G-code"),
         h("p", { class: "muted" }, "Checks run after G-code is generated.")];
     }
     const failed = checks.filter((x) => !x.passed).length;
-    const rows = [...checks].sort((a, b) => a.passed - b.passed).map((check) => {
+    const rows = [...checks].sort((a, b) => Number(a.passed) - Number(b.passed)).map((check) => {
       // findings carry the check's name as their code: warnings only means a failed check is not blocking
       const own = findings.filter((f) => f.code === check.name);
       const soft = !check.passed && own.some((f) => f.severity === "warning") && !own.some((f) => f.severity === "error");
@@ -110,7 +125,7 @@ export function createDrawer(ctx, root) {
         h("td", null, check.detail));
     });
     return [
-      h("h2", { class: "card-title" }, "Safety checks on the G-code"),
+      h("h3", { class: "drawer-section-title" }, "Safety checks on the G-code"),
       h("p", { class: "muted" }, `${checks.length - failed} passed, ${failed} did not pass. The validator reads the final G-code text.`),
       h("div", { class: "advisor-table-wrap" },
         h("table", { class: "checks" },

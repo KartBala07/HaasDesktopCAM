@@ -3,6 +3,15 @@
 import { h, clear, fix, mm, state as stateTag } from "../dom.js";
 import { state } from "../store.js";
 
+function skeleton(status) {
+  const line = (width) => h("span", { class: `skeleton-line skeleton-${width}` });
+  return h("div", { class: "card loading" },
+    h("p", { class: "loading-status", role: "status" }, status),
+    h("div", { class: "skeleton", "aria-hidden": "true" },
+      [0, 1, 2, 3].map((i) => h("div", { class: "skeleton-row" },
+        line(i % 2 ? "mid" : "wide"), line(i % 2 ? "narrow" : "short")))));
+}
+
 export function createFeaturesPanel(ctx) {
   const el = h("div", { class: "features stack" });
   let signature = "";
@@ -60,18 +69,38 @@ export function createFeaturesPanel(ctx) {
   }
 
   function render(job) {
+    const panel = el.closest(".panel");
+    const scroll = panel ? panel.scrollTop : 0;
     clear(el);
     rows.clear();
     shownSelection = null;
-    if (!job.part) return el.append(h("p", { class: "muted pad" }, "Features appear once the part has been analyzed."));
+    if (!job.part) {
+      if (job.status === "failed") {
+        return el.append(h("div", { class: "card state-block" },
+          h("p", null, stateTag("error", "This job failed"), " ", h("span", { class: "muted" }, job.error || "No reason was given."))));
+      }
+      if (job.status === "analyzed" || job.status === "ready") {
+        return el.append(h("div", { class: "card state-block" },
+          h("p", { class: "muted" }, "Features appear once the part has been analyzed.")));
+      }
+      return el.append(skeleton("Reading the part..."));
+    }
     const unmachined = reasons(job);
     const features = job.part.features;
+    if (!features.length) {
+      return el.append(h("div", { class: "card state-block" },
+        h("p", { class: "muted" }, "No features were recognised on this part.")));
+    }
+
+    const group = (f) => (unmachined.has(f.id) || f.kind === "unreachable" ? 0 : 1);
+    const order = features.map((f, i) => ({ f, i }))
+      .sort((a, b) => (group(a.f) - group(b.f)) || (a.i - b.i));
 
     const body = h("tbody");
-    for (const f of features) {
+    for (const { f } of order) {
       const width = f.diameter !== null ? `dia ${fix(f.diameter)}` : f.min_width !== null ? `w ${fix(f.min_width)}` : "-";
       const button = h("button", { type: "button", class: "row-button", "aria-expanded": "false" },
-        h("span", { class: "mono feature-id" }, f.id), " ", f.label);
+        h("span", { class: "mono feature-id" }, f.id), " ", h("span", { class: "feature-type" }, f.label));
       const row = h("tr", {
         class: "selectable",
         dataset: { feature: f.id },
@@ -81,7 +110,7 @@ export function createFeaturesPanel(ctx) {
         onfocusout: () => highlight(),
         onclick: () => pin(f.id),
       },
-        h("td", null, button, h("div", { class: "flags" }, flags(f, unmachined))),
+        h("td", { class: "feature-main" }, button, h("div", { class: "flags" }, flags(f, unmachined))),
         h("td", { class: "num mono" }, width),
         h("td", { class: "num mono" }, fix(f.depth)),
         h("td", { class: "num mono" }, fix(f.corner_radius)));
@@ -92,25 +121,30 @@ export function createFeaturesPanel(ctx) {
 
     const notMachined = unmachined.size;
     el.append(
-      h("div", { class: "pill-row" },
-        h("span", { class: "pill" }, `${features.length} ${features.length === 1 ? "feature" : "features"}`),
-        state.featureId ? h("span", { class: "pill is-warn" }, `Selected ${state.featureId}`) : null,
-        notMachined ? h("span", { class: "pill is-warn" }, `${notMachined} not machined`) : null),
-      h("div", { class: "card feature-card" },
+      h("div", { class: "card" },
+        h("p", { class: "feature-counts" },
+          h("span", null, `${features.length} ${features.length === 1 ? "feature" : "features"}`),
+          state.featureId ? h("span", { class: "is-warn" }, `Selected ${state.featureId}`) : null,
+          notMachined ? h("span", { class: "is-warn" }, `${notMachined} not machined`) : null),
         h("p", { class: "hint" }, "Inches. Point at a row to see it on the model; click to keep it highlighted."),
-        h("table", { class: "feature-table" },
-          h("thead", null, h("tr", null,
-            h("th", null, "Feature"), h("th", { class: "num" }, "Dia / width"), h("th", { class: "num" }, "Depth"), h("th", { class: "num" }, "Corner R"))),
-          body)),
+        h("div", { class: "feature-table-wrap" },
+          h("table", { class: "feature-table" },
+            h("thead", null, h("tr", null,
+              h("th", null, "Feature"), h("th", { class: "num" }, "Dia / width"), h("th", { class: "num" }, "Depth"), h("th", { class: "num" }, "Corner R"))),
+            body))),
       h("div", { class: "card" },
         h("h2", { class: "card-title" }, "Not machined"),
         unmachined.size
           ? h("ul", { class: "unmachined" }, [...unmachined].map(([id, why]) => h("li", null,
-            stateTag("warning", "Not machined"), " ",
-            h("button", { type: "button", class: "link", onclick: () => ctx.actions.showFeature(id) }, `${id} ${featureById(id)?.label || ""}`),
+            h("div", { class: "unmachined-head" },
+              stateTag("warning", "Not machined"), " ",
+              h("button", { type: "button", class: "link", onclick: () => ctx.actions.showFeature(id) }, `${id} ${featureById(id)?.label || ""}`)),
             h("p", null, why))))
-          : h("p", { class: "muted" }, job.plan ? "Every feature has an operation." : "Nothing is ruled out yet. This is confirmed when G-code is generated.")),
+          : h("p", { class: "state-block" }, job.plan
+            ? stateTag("ok", "Every feature has an operation.")
+            : h("span", { class: "muted" }, "Nothing is ruled out yet. This is confirmed when G-code is generated."))),
     );
+    if (panel) panel.scrollTop = scroll;
   }
 
   return {
@@ -118,7 +152,7 @@ export function createFeaturesPanel(ctx) {
     update() {
       const job = state.job;
       if (!job) return;
-      const next = JSON.stringify([state.jobId, job.part?.features, job.plan?.unmachined, !!job.plan]);
+      const next = JSON.stringify([state.jobId, job.part?.features, job.plan?.unmachined, !!job.plan, job.status, job.error]);
       if (next !== signature) {
         signature = next;
         render(job);

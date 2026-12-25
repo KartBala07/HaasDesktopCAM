@@ -1,7 +1,7 @@
 // Tab 6: which agent ran what, on which model (or on none).
 
-import { h, clear, fix, money, count, tierBadge, state as stateTag } from "../dom.js";
-import { state } from "../store.js";
+import { h, clear, append, fix, money, count, tierBadge, state as stateTag } from "../dom.js";
+import { state, isRunning } from "../store.js";
 
 const STATUS = {
   running: ["running", "Running"],
@@ -17,9 +17,19 @@ export function statusTag(status) {
 
 const number = (n) => n.toLocaleString("en-US");
 
+function skeleton(status) {
+  const line = (width) => h("span", { class: `skeleton-line skeleton-${width}` });
+  return h("div", { class: "card loading" },
+    h("p", { class: "loading-status", role: "status" }, status),
+    h("div", { class: "skeleton", "aria-hidden": "true" },
+      [0, 1, 2].map((i) => h("div", { class: "skeleton-row" },
+        line(i % 2 ? "mid" : "wide"), line(i % 2 ? "narrow" : "short")))));
+}
+
 export function createRunlogPanel() {
   const el = h("div", { class: "runlog stack" });
   let signature = "";
+  const openTasks = new Set(); // details disclosure stays open across poll re-renders
 
   function totals(log) {
     return h("div", { class: "card totals-wrap" },
@@ -49,38 +59,71 @@ export function createRunlogPanel() {
     return new Map([...counts].filter(([, n]) => n > 1));
   }
 
-  function taskCard(t, repeated) {
+  function taskCard(t, repeated, i) {
     const rules = t.tier === "rules";
     const shared = t.error && repeated.has(t.error);
     const tag = shared && t.status !== "failed" ? stateTag("warning", "Fell back to rules") : statusTag(t.status);
-    return h("article", { class: "card task-card" },
-      h("div", { class: "task-head" },
-        h("strong", null, t.task.replace(/_/g, " ")),
-        h("span", { class: "task-meta" }, t.agent),
-        h("span", { class: "pill" }, tag),
-        h("span", { class: "pill" }, tierBadge(t.tier))),
-      h("p", { class: "task-detail" },
-        h("span", { class: "mono" }, rules ? "no model call" : t.model || "model not reported"),
-        " · ", h("span", { class: "mono" }, `${fix(t.seconds, 1)} s`),
-        rules ? null : [" · ", h("span", { class: "mono" }, `${number(t.input_tokens)} / ${number(t.output_tokens)} tokens`), " · ", h("span", { class: "mono" }, money(t.cost_usd))]),
-      h("p", { class: "task-detail" }, `Routed to ${t.requested_tier === "sonnet" ? "Sonnet" : "Haiku"}: ${t.route_reason}`),
-      t.summary ? h("p", { class: "task-detail" }, t.summary) : null,
-      t.error && !shared ? h("p", { class: "task-error" }, t.error) : null);
+    const key = `${t.id ?? i}:${t.task}`;
+    const running = t.status === "running";
+    return h("article", { class: `task-card${running ? " is-running" : ""}`, dataset: { task: t.task } },
+      h("div", { class: "task-row" },
+        h("div", { class: "task-head" },
+          h("strong", null, t.task.replace(/_/g, " ")),
+          h("span", { class: "task-meta" }, t.agent),
+          h("span", { class: "task-model mono" }, rules ? "Rules" : t.model || "model not reported"),
+          h("span", { class: "task-tier" }, tierBadge(t.tier))),
+        h("div", { class: "task-status" }, tag, running ? h("span", { class: "task-pulse", "aria-hidden": "true" }) : null),
+        h("div", { class: "task-nums" },
+          h("span", { class: "mono" }, `${fix(t.seconds, 1)} s`),
+          h("span", { class: "mono" }, rules ? "-" : `${number(t.input_tokens)} / ${number(t.output_tokens)} tokens`))),
+      h("details", {
+        class: "task-more",
+        open: openTasks.has(key),
+        ontoggle: (e) => { if (e.currentTarget.open) openTasks.add(key); else openTasks.delete(key); },
+      },
+        h("summary", null, "Details"),
+        h("div", { class: "task-detail" },
+          h("p", null, h("span", { class: "mono" }, `Routed to ${t.requested_tier === "sonnet" ? "Sonnet" : "Haiku"}: ${t.route_reason}`)),
+          t.summary ? h("p", null, t.summary) : null,
+          rules ? h("p", null, "No model call, so no tokens or cost.") : null)),
+      t.error && !shared ? h("p", { class: "task-error" }, stateTag("error", "Error"), " ", t.error) : null);
   }
 
   function render(job) {
+    const panel = el.closest(".panel");
+    const scroll = panel ? panel.scrollTop : 0;
     clear(el);
     const log = job.log || [];
-    if (!log.length) return el.append(h("div", { class: "card" }, h("p", { class: "muted" }, "No agent tasks have run yet.")));
+    if (!log.length) {
+      if (job.status === "failed") {
+        el.append(h("div", { class: "card state-block" },
+          h("p", null, stateTag("error", "This job failed"), " ", h("span", { class: "muted" }, job.error || "No reason was given."))));
+      } else if (isRunning()) {
+        el.append(skeleton("Waiting for the first agent task..."));
+      } else {
+        el.append(h("div", { class: "card state-block" }, h("p", { class: "muted" }, "No agent tasks have run yet.")));
+      }
+      if (panel) panel.scrollTop = scroll;
+      return;
+    }
     const noModel = log.every((t) => t.tier === "rules");
     const repeated = repeatedErrors(log);
-    el.append(
-      noModel ? h("div", { class: "card" }, h("p", { class: "hint" }, "No model was called for this job. Every task ran on deterministic rules.")) : "",
-      ...[...repeated].map(([text, n]) => h("div", { class: "runlog-info", role: "note" },
+    const failed = log.filter((t) => t.status === "failed").length;
+    const active = log.filter((t) => t.status === "running").length;
+    append(el, [
+      h("div", { class: "card" },
+        h("p", { class: "log-state" },
+          failed ? stateTag("error", `${count(failed, "step")} failed`)
+            : active || isRunning() ? stateTag("running", active ? `${count(active, "step")} running` : "Running")
+              : stateTag("ok", `All ${log.length} steps finished`)),
+        noModel ? h("p", { class: "hint" }, "No model was called for this job. Every task ran on deterministic rules.") : null),
+      repeated.size ? [...repeated].map(([text, n]) => h("div", { class: "card runlog-info", role: "note" },
         stateTag("info", "Note"),
-        h("p", null, `${text} Applies to ${count(n, "task")}; each one fell back to the deterministic rules.`))),
+        h("p", null, `${text} Applies to ${count(n, "task")}; each one fell back to the deterministic rules.`))) : null,
+      h("div", { class: "task-list" }, log.map((t, i) => taskCard(t, repeated, i))),
       totals(log),
-      h("div", { class: "task-list" }, log.map((t) => taskCard(t, repeated))));
+    ]);
+    if (panel) panel.scrollTop = scroll;
   }
 
   return {
@@ -88,7 +131,7 @@ export function createRunlogPanel() {
     update() {
       const job = state.job;
       if (!job) return;
-      const next = JSON.stringify([state.jobId, job.log]);
+      const next = JSON.stringify([state.jobId, job.log, job.status, job.error]);
       if (next !== signature) {
         signature = next;
         render(job);
