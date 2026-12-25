@@ -4,8 +4,17 @@
 (() => {
   "use strict";
 
-  const WORKER_URL = new URL("worker.js", document.baseURI);
-  const MANIFEST_URL = new URL("web-manifest.json", document.baseURI);
+  const SCRIPT_SRC = document.currentScript && document.currentScript.src ? document.currentScript.src : "";
+  const BRIDGE_URL = new URL("./", SCRIPT_SRC || document.baseURI);
+  const WORKER_URL = new URL("worker.js", BRIDGE_URL);
+  const MANIFEST_URL = new URL("web-manifest.json", BRIDGE_URL);
+  const SITE_URL = new URL("../../", BRIDGE_URL);
+  const VERSION_URL = new URL("version.json", SITE_URL);
+  const PAGE_VERSION = (() => {
+    const attr = document.documentElement && document.documentElement.getAttribute("data-web-version");
+    return attr ? String(attr) : "";
+  })();
+  const VERSION_RELOAD_KEY = "haascam.version-reload";
   const LOCK_NAME = "haascam-web-open";
   const REQUEST_TIMEOUT_MS = 5 * 60 * 1000;
   const STOP_MESSAGE =
@@ -33,6 +42,7 @@
   let startingLock = false;
   let reloadWhenReady = false;
   let persistErrorShown = false;
+  let visitorStarted = false;
   const pending = new Map();
   const CRASH_WINDOW_MS = 2 * 60 * 1000;
   let crashTimes = [];
@@ -366,6 +376,25 @@
     }
   }
 
+  async function checkForUpdate() {
+    if (!PAGE_VERSION) return;
+    try {
+      const response = await fetch(VERSION_URL, { cache: "no-store" });
+      if (!response || !response.ok) return;
+      const data = await response.json();
+      const latest = data && typeof data.version === "string" ? data.version : "";
+      if (!/^[0-9a-f]{12}$/.test(latest) || latest === PAGE_VERSION) return;
+      if (visitorStarted) return;
+      if (sessionStorage.getItem(VERSION_RELOAD_KEY) === latest) return;
+      sessionStorage.setItem(VERSION_RELOAD_KEY, latest);
+      await fetch(location.href, { cache: "reload" });
+      if (visitorStarted) return;
+      location.reload();
+    } catch (err) {
+      // Offline, storage unavailable or an unexpected reply: carry on with this page.
+    }
+  }
+
   function loadManifest() {
     fetch(MANIFEST_URL)
       .then((res) => (res.ok ? res.json() : null))
@@ -423,6 +452,7 @@
     const rawUrl = input instanceof Request ? input.url : String(input);
     const url = new URL(rawUrl, document.baseURI);
     const method = String(init.method || (input instanceof Request ? input.method : "GET")).toUpperCase();
+    if (method !== "GET" && method !== "HEAD") visitorStarted = true;
     const path = url.pathname + url.search;
     const pairs = headerPairs(init.headers || (input instanceof Request ? input.headers : null));
     let bodyBytes = new Uint8Array(0);
@@ -491,6 +521,7 @@
   };
 
   ensureBody(buildGate);
+  checkForUpdate();
   loadManifest();
   tryStart();
 })();
