@@ -331,3 +331,21 @@ Sources: [Haas UK Desktop Mill page](https://www.haas.co.uk/desktop-mill/), Haas
 **Guides.** `static/js/guides.js` exports `createGuides(root, {button, getJob}) -> {open(tab), close(), update()}`, tabs `website` and `machine`, checks kept in `localStorage`. `static/js/glossary.js` exports `term(key, text?)`, an accessible inline tooltip.
 
 **Branding.** Haas-inspired colours only. Never the Haas logo, wordmark artwork or web fonts, and always the line "Independent tool. Not affiliated with or endorsed by Haas Automation, Inc."
+
+## 11. Visual system (surfaces, type, motion)
+
+Written for this app from general layered-card design ideas. No code, values or assets from other products.
+
+**Layers, back to front:** ground (`--bg`, with a very faint light at the top) -> card (`--card`, raised) -> nested block (`--card-2`) or well (`--well`, sunk: inputs, tracks, code, readouts) -> float (`--float`: viewer toolbars, tooltips, dialogs). Depth comes from a soft shadow and a light top edge (`--lift`, `--lift-float`), not from outlines. A hairline (`--rule-soft`) only separates rows inside one card.
+
+**Tokens** (app.css, both themes): `--card-2`, `--well`, `--float`, `--edge`, `--lift`, `--lift-float`, `--r-card: 14px`, `--r-block: 10px`, `--r-control: 8px`, `--r-pill: 999px`, `--gap: 12px`, `--pad-card: 16px`, `--dur: 160ms`, `--dur-in: 260ms`, `--ease: cubic-bezier(.2,.8,.2,1)`. `--radius` stays as an alias of `--r-control`.
+
+**Shared classes** (app.css): `.card` (raised surface, `--pad-card`), `.card-head` (title left, status or action right), `.card-title`, `.card-sub`, `.pill` (small rounded status or count; `.pill.is-ok/.is-warn/.is-error`, always icon or word, never colour alone), `.stat` with `.stat-value` (mono, 22 to 30px) and `.stat-label`, `.seg-switch` (pill segmented control).
+
+**Type.** One lead per card: the number or verdict the operator needs. Condensed uppercase only for the app title, card titles, step tabs and the primary button. Field labels and table heads are sentence case, 12px, muted. Body 14px. Nothing below 12px.
+
+**Colour.** Red means brand or the one main action: a view has at most one filled red button. Selected controls are a raised neutral pill with a red mark, not a red fill. Links in running text are the text colour with an underline. Errors use `--danger` with icon and word.
+
+**Motion.** Only opacity and transform (plus colour on hover), 260ms at most, no loops except real progress. `prefers-reduced-motion` turns it off. Cards never move after they arrive.
+
+**Never traded for looks:** contrast at least 4.5:1, visible focus ring, 44px touch targets on phones, safety warnings, blocked-export reasons, and the labels, ids and classes the tests use.

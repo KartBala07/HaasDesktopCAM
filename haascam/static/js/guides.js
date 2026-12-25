@@ -141,6 +141,9 @@ export function createGuides(root, { button = null, getJob = () => null } = {}) 
     const inputs = [];
     const lives = [];
     const whens = [];
+    const rows = [];
+    const openIds = new Set();
+
     const steps = guide.steps.map((step, index) => {
       const input = h("input", { type: "checkbox", id: `guide-${key}-${step.id}` });
       input.addEventListener("change", () => {
@@ -149,39 +152,93 @@ export function createGuides(root, { button = null, getJob = () => null } = {}) 
         if (input.checked) checks.add(step.id);
         else checks.delete(step.id);
         saveChecks(storageKey, checks);
+        if (input.checked) {
+          const next = guide.steps[index + 1];
+          if (next) openIds.add(next.id);
+        }
         syncProgress(key);
+        syncOpen(key);
       });
       inputs.push({ step, input });
+
+      const bodyId = `guide-${key}-${step.id}-body`;
+      const btn = h("button", {
+        type: "button", class: "guide-step-toggle", "aria-expanded": "false", "aria-controls": bodyId,
+        onclick: () => toggleStep(key, step.id),
+      },
+        h("span", { class: "guide-step-title" }, step.title),
+        step.warn ? h("span", { class: "guide-warn-mark" }, icon("warning"), h("span", null, "Warning")) : null,
+        h("span", { class: "guide-chevron", "aria-hidden": "true" }));
+
       const liveEl = step.live ? h("div", { class: "guide-live", "aria-live": "polite" }) : null;
       if (liveEl) lives.push({ step, el: liveEl });
-      return h("li", { class: "guide-step", dataset: { step: step.id } },
+      const body = h("div", { class: "guide-body", id: bodyId, hidden: true },
+        ...renderBody(step.body || [], whens),
+        liveEl,
+        step.confirm ? h("p", { class: "guide-confirm" }, icon("info"), h("span", null, CONFIRM_TEXT)) : null,
+        step.warn
+          ? h("div", { class: "guide-warn", role: "note" }, stateTag("warning", "Warning"), h("span", null, " ", runs(step.warn)))
+          : null);
+
+      const badge = h("span", { class: "guide-num", "aria-hidden": "true" }, String(index + 1));
+      const li = h("li", { class: "guide-step", dataset: { step: step.id } },
+        badge,
         h("div", { class: "guide-step-head" },
-          h("span", { class: "guide-num", "aria-hidden": "true" }, String(index + 1)),
-          h("label", { class: "guide-check" }, input, h("span", { class: "guide-step-title" }, step.title))),
-        h("div", { class: "guide-body" },
-          ...renderBody(step.body || [], whens),
-          liveEl,
-          step.confirm ? h("p", { class: "guide-confirm" }, icon("info"), h("span", null, CONFIRM_TEXT)) : null,
-          step.warn
-            ? h("div", { class: "guide-warn", role: "note" }, stateTag("warning", "Warning"), h("span", null, " ", runs(step.warn)))
-            : null));
+          btn,
+          h("label", { class: "guide-check" }, input, h("span", { class: "sr-only" }, `Mark done: ${step.title}`))),
+        body);
+      rows.push({ step, li, btn, body, badge, index });
+      return li;
     });
+
     const countEl = h("span", { class: "guide-count", "aria-live": "polite" });
     const fill = h("span", { class: "guide-bar-fill" });
     const bar = h("div", {
       class: "guide-bar", role: "progressbar", "aria-valuemin": "0", "aria-valuemax": String(guide.steps.length),
       "aria-valuenow": "0", "aria-label": `${guide.tab} checklist progress`,
     }, fill);
+    const expandBtn = h("button", { type: "button", class: "guide-expand", onclick: () => toggleExpandAll(key) }, "Expand all");
     const el = h("section", {
       class: "guide-panel", role: "tabpanel", id: `guide-panel-${key}`, "aria-labelledby": tabEl.id, hidden: true,
     },
       h("p", { class: "guide-intro" }, guide.intro),
       h("div", { class: "guide-progress" },
         countEl,
-        h("button", { type: "button", class: "guide-reset", onclick: () => resetChecks(key) }, "Reset checklist"),
+        h("div", { class: "guide-progress-actions" }, expandBtn,
+          h("button", { type: "button", class: "guide-reset", onclick: () => resetChecks(key) }, "Reset checklist")),
         bar),
       h("ol", { class: "guide-steps" }, steps));
-    return { key, el, inputs, lives, whens, countEl, fill, bar };
+    return { key, el, inputs, lives, whens, rows, openIds, countEl, fill, bar, expandBtn };
+  }
+
+  function syncOpen(key) {
+    const panel = panels[key];
+    let openCount = 0;
+    for (const row of panel.rows) {
+      const open = panel.openIds.has(row.step.id);
+      if (open) openCount += 1;
+      row.li.classList.toggle("is-open", open);
+      row.btn.setAttribute("aria-expanded", String(open));
+      row.body.hidden = !open;
+    }
+    const all = panel.rows.length > 0 && openCount === panel.rows.length;
+    panel.expandBtn.textContent = all ? "Collapse all" : "Expand all";
+    panel.expandBtn.setAttribute("aria-expanded", String(openCount > 0));
+  }
+
+  function toggleStep(key, stepId) {
+    const panel = panels[key];
+    if (panel.openIds.has(stepId)) panel.openIds.delete(stepId);
+    else panel.openIds.add(stepId);
+    syncOpen(key);
+  }
+
+  function toggleExpandAll(key) {
+    const panel = panels[key];
+    const all = panel.rows.length > 0 && panel.rows.every((row) => panel.openIds.has(row.step.id));
+    if (all) panel.openIds.clear();
+    else for (const row of panel.rows) panel.openIds.add(row.step.id);
+    syncOpen(key);
   }
 
   function syncProgress(key) {
@@ -193,21 +250,35 @@ export function createGuides(root, { button = null, getJob = () => null } = {}) 
       if (on) done += 1;
       pair.input.closest(".guide-step")?.classList.toggle("is-done", on);
     }
+    for (const row of panel.rows) {
+      clear(row.badge);
+      if (panel.inputs[row.index].input.checked) row.badge.append(icon("ok"));
+      else row.badge.append(String(row.index + 1));
+    }
     panel.countEl.textContent = `${done} of ${total} done`;
     panel.fill.style.width = total ? `${(done / total) * 100}%` : "0%";
     panel.bar.setAttribute("aria-valuenow", String(done));
   }
 
   function syncChecks(key) {
+    const panel = panels[key];
     const checks = loadChecks(checkKey(key, key === "machine" ? jobId : null));
-    for (const pair of panels[key].inputs) pair.input.checked = checks.has(pair.step.id);
+    for (const pair of panel.inputs) pair.input.checked = checks.has(pair.step.id);
+    panel.openIds.clear();
+    const first = panel.inputs.find((pair) => !pair.input.checked);
+    if (first) panel.openIds.add(first.step.id);
     syncProgress(key);
+    syncOpen(key);
   }
 
   function resetChecks(key) {
     saveChecks(checkKey(key, key === "machine" ? jobId : null), new Set());
-    for (const pair of panels[key].inputs) pair.input.checked = false;
+    const panel = panels[key];
+    for (const pair of panel.inputs) pair.input.checked = false;
+    panel.openIds.clear();
+    if (panel.inputs[0]) panel.openIds.add(panel.inputs[0].step.id);
     syncProgress(key);
+    syncOpen(key);
   }
 
   function selectTab(key, opts = {}) {

@@ -4,7 +4,7 @@ import { h, clear, fix, mm, state as stateTag } from "../dom.js";
 import { state } from "../store.js";
 
 export function createFeaturesPanel(ctx) {
-  const el = h("div", { class: "features" });
+  const el = h("div", { class: "features stack" });
   let signature = "";
   let shownSelection = null;
   const rows = new Map();
@@ -90,22 +90,27 @@ export function createFeaturesPanel(ctx) {
       body.append(row, extra);
     }
 
+    const notMachined = unmachined.size;
     el.append(
-      h("p", { class: "hint pad-x" }, "Inches. Point at a row to see it on the model; click to keep it highlighted."),
-      h("table", { class: "feature-table" },
-        h("thead", null, h("tr", null,
-          h("th", null, "Feature"), h("th", { class: "num" }, "Dia / width"), h("th", { class: "num" }, "Depth"), h("th", { class: "num" }, "Corner R"))),
-        body),
+      h("div", { class: "pill-row" },
+        h("span", { class: "pill" }, `${features.length} ${features.length === 1 ? "feature" : "features"}`),
+        state.featureId ? h("span", { class: "pill is-warn" }, `Selected ${state.featureId}`) : null,
+        notMachined ? h("span", { class: "pill is-warn" }, `${notMachined} not machined`) : null),
+      h("div", { class: "card feature-card" },
+        h("p", { class: "hint" }, "Inches. Point at a row to see it on the model; click to keep it highlighted."),
+        h("table", { class: "feature-table" },
+          h("thead", null, h("tr", null,
+            h("th", null, "Feature"), h("th", { class: "num" }, "Dia / width"), h("th", { class: "num" }, "Depth"), h("th", { class: "num" }, "Corner R"))),
+          body)),
+      h("div", { class: "card" },
+        h("h2", { class: "card-title" }, "Not machined"),
+        unmachined.size
+          ? h("ul", { class: "unmachined" }, [...unmachined].map(([id, why]) => h("li", null,
+            stateTag("warning", "Not machined"), " ",
+            h("button", { type: "button", class: "link", onclick: () => ctx.actions.showFeature(id) }, `${id} ${featureById(id)?.label || ""}`),
+            h("p", null, why))))
+          : h("p", { class: "muted" }, job.plan ? "Every feature has an operation." : "Nothing is ruled out yet. This is confirmed when G-code is generated.")),
     );
-
-    el.append(h("section", null,
-      h("h2", null, "Not machined"),
-      unmachined.size
-        ? h("ul", { class: "unmachined" }, [...unmachined].map(([id, why]) => h("li", null,
-          stateTag("warning", "Not machined"), " ",
-          h("button", { type: "button", class: "link", onclick: () => ctx.actions.showFeature(id) }, `${id} ${featureById(id)?.label || ""}`),
-          h("p", null, why))))
-        : h("p", { class: "muted" }, job.plan ? "Every feature has an operation." : "Nothing is ruled out yet. This is confirmed when G-code is generated.")));
   }
 
   return {

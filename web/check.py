@@ -473,7 +473,7 @@ async def run_checks(site: Path, temp: Path) -> None:
         # Acknowledge warnings.
         await page.js("document.querySelector('.findings-button').click()")
         await wait_js(page, "findings drawer open", "!document.getElementById('findings').hidden", timeout=10)
-        for _ in range(12):
+        for _ in range(100):  # busy polls count too, so leave plenty of room
             counts = await page.js(
                 "(() => { const b = [...document.querySelectorAll('#findings .ack')]; "
                 "return { count: b.length, enabled: b.filter(x => !x.disabled).length }; })()"

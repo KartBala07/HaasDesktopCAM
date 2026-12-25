@@ -116,10 +116,10 @@ export function createGcodePanel(ctx) {
   new ResizeObserver(() => schedule()).observe(scroller);
 
   const toolbar = h("div", { class: "toolbar" }, programSelect, copyButton, copied, gotoInput);
-  const downloads = h("div", { class: "toolbar downloads" }, downloadCombined, downloadPerTool, report, why);
-  const viewerBox = h("div", { class: "gcode-body" }, toolbar, linked, scroller);
+  const downloads = h("div", { class: "card toolbar downloads" }, downloadCombined, downloadPerTool, report, why);
+  const viewerBox = h("div", { class: "gcode-body" }, h("div", { class: "card toolbar-card" }, toolbar), linked, scroller);
   const none = h("p", { class: "muted pad" });
-  const el = h("div", { class: "gcode" }, none, viewerBox, guideCallout, downloads, stats);
+  const el = h("div", { class: "gcode stack" }, none, viewerBox, guideCallout, downloads, stats);
 
   let lines = [];
   let marks = new Map(); // line -> severity
@@ -247,8 +247,8 @@ export function createGcodePanel(ctx) {
         ["Highest feed", `${s.max_feed} ipm`],
         ["Cutting / rapid", `${fix(s.cut_length, 1)} / ${fix(s.rapid_length, 1)} in`]);
     }
-    stats.append(h("section", null,
-      h("h2", null, "Program summary"),
+    stats.append(h("div", { class: "card" },
+      h("h2", { class: "card-title" }, "Program summary"),
       s && program !== job.programs.combined
         ? h("p", { class: "hint" }, "Only the estimated time is for this file. The other figures are for the combined program.") : null,
       h("dl", { class: "meta" }, items.map(([k, v]) => [h("dt", null, k), h("dd", { class: "mono" }, v)])),

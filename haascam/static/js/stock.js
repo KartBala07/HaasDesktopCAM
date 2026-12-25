@@ -132,13 +132,12 @@ export function stockCard(plan, opts = {}) {
   });
 
   return h("div", { class: "stock-card" },
-    h("h3", { class: "stock-headline" }, "Cut your stock to at least"),
+    h("p", { class: "stock-headline" }, "Cut your stock to at least"),
     dims,
     verdict,
     currentLine,
-    h("div", { class: "stock-z" }, stack, zTable),
-    xy,
-    notes,
+    h("div", { class: "stock-z nested-block" }, stack, zTable),
+    h("div", { class: "stock-breakdown nested-block" }, xy, notes),
     warning,
     diagram ? h("figure", { class: "advisor-figure" }, diagram) : null,
     h("div", { class: "stock-actions" }, copyButton, copied));

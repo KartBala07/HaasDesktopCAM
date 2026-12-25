@@ -32,9 +32,10 @@ export function calibrateButton(t, ctx) {
     : null;
 }
 
-export function findingItem(f, ctx) {
-  return h("li", { class: `finding finding-${f.severity}` },
-    stateTag(f.severity),
+export function findingItem(f, ctx, opts = {}) {
+  const showSeverity = opts.showSeverity !== false;
+  return h("li", { class: `finding finding-${f.severity}${showSeverity ? " has-sev" : ""}` },
+    showSeverity ? stateTag(f.severity) : null,
     h("div", null,
       h("p", null, f.message),
       h("p", { class: "finding-meta" }, h("code", null, f.code), h("span", null, f.source), links(f, ctx)),
@@ -43,7 +44,7 @@ export function findingItem(f, ctx) {
 
 export function createDrawer(ctx, root) {
   let signature = "";
-  const body = h("div", { class: "drawer-body" });
+  const body = h("div", { class: "drawer-body stack" });
   const close = h("button", { type: "button", onclick: () => ctx.actions.toggleFindings(false) }, "Close");
   root.append(h("div", { class: "drawer-head" }, h("h2", null, "Findings and safety checks"), close), body);
   root.setAttribute("role", "region");
@@ -64,47 +65,58 @@ export function createDrawer(ctx, root) {
     clear(body);
 
     body.append(h("p", { class: "summary-line" },
-      stateTag(c.errors ? "error" : "ok", count(c.errors, "error")),
-      stateTag(c.warnings ? "warning" : "ok", count(c.warnings, "warning")),
-      c.warnings ? h("span", null, c.unacked ? `${c.unacked} not acknowledged` : "all acknowledged") : null,
-      c.notes ? h("span", { class: "muted" }, count(c.notes, "note")) : null));
+      h("span", { class: "pill" }, stateTag(c.errors ? "error" : "ok", count(c.errors, "error"))),
+      h("span", { class: "pill" }, stateTag(c.warnings ? "warning" : "ok", count(c.warnings, "warning"))),
+      c.warnings ? h("span", { class: "pill" }, c.unacked ? `${c.unacked} not acknowledged` : "all acknowledged") : null,
+      c.notes ? h("span", { class: "pill" }, count(c.notes, "note")) : null));
 
-    if (!groups.size) body.append(h("p", { class: "muted" }, "No findings."));
+    if (!groups.size) body.append(h("div", { class: "card" }, h("p", { class: "muted" }, "No findings.")));
 
     for (const [key, list] of groups) {
       const { severity, code } = list[0];
       const done = severity === "warning" && acked.has(code);
-      body.append(h("section", { class: `finding-group${done ? " acked" : ""}`, dataset: { group: key } },
-        h("ul", { class: "findings" }, list.map((f) => findingItem(f, ctx))),
-        severity === "warning"
-          ? done
-            ? h("p", { class: "ack-state" }, stateTag("ok", "Acknowledged"))
-            : h("button", { type: "button", class: "ack", disabled: state.busy || isRunning(), onclick: () => ctx.actions.acknowledge(code) },
-              `Acknowledge ${list.length > 1 ? `all ${list.length} ` : ""}${code}`)
-          : null,
+      body.append(h("section", { class: `finding-group card${done ? " acked" : ""}`, dataset: { group: key } },
+        h("div", { class: "finding-group-head" },
+          h("span", { class: `pill${severity === "error" ? " is-error" : severity === "warning" ? " is-warn" : ""}` }, stateTag(severity)),
+          severity === "warning"
+            ? done
+              ? h("p", { class: "ack-state" }, stateTag("ok", "Acknowledged"))
+              : h("button", { type: "button", class: "ack", disabled: state.busy || isRunning(),
+                "aria-label": `Acknowledge ${list.length > 1 ? `all ${list.length} ` : ""}${code}`,
+                onclick: () => ctx.actions.acknowledge(code) },
+                list.length > 1 ? `Acknowledge all ${list.length}` : "Acknowledge")
+            : null),
+        h("ul", { class: "findings" }, list.map((f) => findingItem(f, ctx, { showSeverity: false }))),
         severity === "error" ? h("p", { class: "ack-state muted" }, "Errors block export and cannot be acknowledged.") : null));
     }
 
-    body.append(h("h3", null, "Safety checks on the G-code"));
+    body.append(h("div", { class: "card" }, safetyCard(job, findings)));
+  }
+
+  function safetyCard(job, findings) {
     const checks = job?.validation?.checks;
     if (!checks) {
-      body.append(h("p", { class: "muted" }, "Checks run after G-code is generated."));
-      return;
+      return [h("h2", { class: "card-title" }, "Safety checks on the G-code"),
+        h("p", { class: "muted" }, "Checks run after G-code is generated.")];
     }
     const failed = checks.filter((x) => !x.passed).length;
-    body.append(
+    const rows = [...checks].sort((a, b) => a.passed - b.passed).map((check) => {
+      // findings carry the check's name as their code: warnings only means a failed check is not blocking
+      const own = findings.filter((f) => f.code === check.name);
+      const soft = !check.passed && own.some((f) => f.severity === "warning") && !own.some((f) => f.severity === "error");
+      return h("tr", { class: check.passed ? "" : soft ? "row-warning" : "row-error" },
+        h("td", null, check.passed ? stateTag("ok", "Pass") : stateTag(soft ? "warning" : "error", "Fail")),
+        h("td", null, h("code", null, check.name)),
+        h("td", null, check.detail));
+    });
+    return [
+      h("h2", { class: "card-title" }, "Safety checks on the G-code"),
       h("p", { class: "muted" }, `${checks.length - failed} passed, ${failed} did not pass. The validator reads the final G-code text.`),
-      h("table", { class: "checks" },
-        h("thead", null, h("tr", null, h("th", null, "Result"), h("th", null, "Check"), h("th", null, "Detail"))),
-        h("tbody", null, [...checks].sort((a, b) => a.passed - b.passed).map((check) => {
-          // findings carry the check's name as their code: warnings only means a failed check is not blocking
-          const own = findings.filter((f) => f.code === check.name);
-          const soft = !check.passed && own.some((f) => f.severity === "warning") && !own.some((f) => f.severity === "error");
-          return h("tr", { class: check.passed ? "" : soft ? "row-warning" : "row-error" },
-            h("td", null, check.passed ? stateTag("ok", "Pass") : stateTag(soft ? "warning" : "error", "Fail")),
-            h("td", null, h("code", null, check.name)),
-            h("td", null, check.detail));
-        }))));
+      h("div", { class: "advisor-table-wrap" },
+        h("table", { class: "checks" },
+          h("thead", null, h("tr", null, h("th", null, "Result"), h("th", null, "Check"), h("th", null, "Detail"))),
+          h("tbody", null, rows))),
+    ];
   }
 
   return {

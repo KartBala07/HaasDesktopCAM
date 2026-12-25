@@ -18,12 +18,12 @@ const KIND = {
 };
 
 export function createOperationsPanel(ctx) {
-  const list = h("div");
+  const list = h("div", { class: "stack-plain" });
   const apply = h("button", { type: "button", class: "primary", onclick: submit }, "Apply and re-check");
   const discard = h("button", { type: "button", onclick: () => { state.opsDraft = null; signature = ""; ctx.actions.render(); } }, "Discard changes");
   const reason = h("p", { class: "action-reason" });
-  const footer = h("div", { class: "actions sticky" }, discard, apply, reason);
-  const el = h("div", { class: "operations" }, list, footer);
+  const footer = h("div", { class: "actions sticky" }, apply, discard, reason);
+  const el = h("div", { class: "operations stack" }, list, footer);
   let signature = "";
   let changes = null;
 
@@ -81,13 +81,13 @@ export function createOperationsPanel(ctx) {
   function renderOp(op, i, total) {
     const base = original(op.id);
     const findings = (state.job.findings || []).filter((f) => f.op_id === op.id);
-    return h("li", { class: "op", dataset: { op: op.id } },
+    return h("li", { class: "op card", dataset: { op: op.id } },
       h("div", { class: "op-head" },
         h("span", { class: "op-num mono" }, i + 1),
         h("div", { class: "op-title" },
           h("p", null, h("strong", null, KIND[op.kind] || op.kind), " ", h("span", { class: "mono muted" }, op.id), " ",
             op.feature_ids.map((id) => h("button", { type: "button", class: "link", onclick: () => ctx.actions.showFeature(id) }, id))),
-          h("p", { class: "op-tool" }, toolLabel(op.tool_id))),
+          h("p", { class: "pill op-tool" }, toolLabel(op.tool_id))),
         h("div", { class: "op-move" },
           h("button", { type: "button", class: "icon-button move-up", "aria-label": `Move ${op.id} up`, title: "Move up", disabled: i === 0 || isRunning(), onclick: () => move(op.id, -1) }, icon("up")),
           h("button", { type: "button", class: "icon-button move-down", "aria-label": `Move ${op.id} down`, title: "Move down", disabled: i === total - 1 || isRunning(), onclick: () => move(op.id, 1) }, icon("down")))),
@@ -108,7 +108,7 @@ export function createOperationsPanel(ctx) {
   function render(job) {
     clear(list);
     if (!job.plan) {
-      list.append(h("div", { class: "pad" },
+      list.append(h("div", { class: "card" },
         h("p", { class: "muted" }, job.status === "generating" ? "Planning operations..." : "No operations yet. They are planned when you generate G-code."),
         job.status === "analyzed" ? h("button", { type: "button", class: "primary", disabled: settingsDirty() || state.busy, onclick: () => ctx.actions.generate() }, "Generate G-code") : null));
       return;
@@ -117,7 +117,7 @@ export function createOperationsPanel(ctx) {
     const limits = state.health?.limits;
     changes = h("p", { class: "op-summary" });
     list.append(
-      h("div", { class: "pad-x" },
+      h("div", { class: "card" },
         changes,
         limits ? h("p", { class: "hint" }, `Spindle ${limits.rpm_min} to ${limits.rpm_max} RPM, feed up to ${limits.feed_max} ipm. Values are checked and limited when you apply.`) : null),
       h("ol", { class: "ops" }, ops.map((op, i) => renderOp(op, i, ops.length))));

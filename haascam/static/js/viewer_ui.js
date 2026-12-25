@@ -28,7 +28,7 @@ export function createViewerUI(host, { toolByNumber, onLine }) {
       h("button", { type: "button", onclick: () => viewer.view(name) }, name[0].toUpperCase() + name.slice(1))),
     h("button", { type: "button", onclick: () => viewer.fit() }, "Fit"));
 
-  const legend = h("details", { class: "viewer-legend", open: window.innerWidth >= 700 },
+  const legend = h("details", { class: "viewer-legend", open: false },
     h("summary", null, "Show"),
     LEGEND.map(([key, text]) =>
       h("label", { title: key === "envelope" ? "Machine travel, drawn centred on the stock" : null },
@@ -36,7 +36,7 @@ export function createViewerUI(host, { toolByNumber, onLine }) {
         h("span", { class: `swatch swatch-${key}`, "aria-hidden": "true" }),
         h("span", null, text))));
 
-  const playButton = h("button", { type: "button", class: "play", onclick: () => toggle() }, icon("play"), h("span", null, "Play"));
+  const playButton = h("button", { type: "button", class: "play", "aria-label": "Play", onclick: () => toggle() }, icon("play"), h("span", { class: "sr-only" }, "Play"));
   const slider = h("input", {
     type: "range", min: 0, max: STEPS, step: 1, value: STEPS, "aria-label": "Tool position along the toolpath",
     oninput: () => {
@@ -54,6 +54,23 @@ export function createViewerUI(host, { toolByNumber, onLine }) {
     h("div", { class: "row" }, playButton, slider, speed, toolSelect),
     readout);
   host.append(viewButtons, legend, scrub);
+
+  // The Show legend is open on wide desktops, but it covers the view once the viewer
+  // gets narrow (for example while the guide is docked beside it). Close it on the way
+  // down; never reopen it automatically, so a user who closed it keeps their choice.
+  const LEGEND_MIN_WIDTH = 560;
+  let lastHostWidth = host.clientWidth;
+  legend.open = window.innerWidth >= 1200 && lastHostWidth >= LEGEND_MIN_WIDTH;
+  function syncLegend() {
+    const width = host.clientWidth;
+    if (width < LEGEND_MIN_WIDTH && lastHostWidth >= LEGEND_MIN_WIDTH) legend.open = false;
+    lastHostWidth = width;
+  }
+  if (typeof ResizeObserver === "function") {
+    new ResizeObserver(syncLegend).observe(host);
+  } else {
+    window.addEventListener("resize", syncLegend);
+  }
 
   if (!viewer.ok) {
     message.textContent = "The 3D view needs WebGL, which this browser is not providing. Features, operations, G-code and export still work.";
@@ -79,7 +96,8 @@ export function createViewerUI(host, { toolByNumber, onLine }) {
 
   function setPlaying(on) {
     playing = on;
-    clear(playButton).append(icon(on ? "pause" : "play"), h("span", null, on ? "Pause" : "Play"));
+    playButton.setAttribute("aria-label", on ? "Pause" : "Play");
+    clear(playButton).append(icon(on ? "pause" : "play"), h("span", { class: "sr-only" }, on ? "Pause" : "Play"));
   }
 
   function stop() {

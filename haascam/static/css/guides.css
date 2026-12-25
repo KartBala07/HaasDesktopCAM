@@ -1,4 +1,4 @@
-/* Guides sidebar, glossary terms and popover, and the callout that links to the machine checklist.
+/* Guides sidebar: layered panel, segmented tabs, connected checklist, glossary popover.
    Colours come only from the theme variables in app.css, so both themes work.
    Layout (flex item on wide screens, fixed drawer on narrow ones) is set in app.css. */
 
@@ -18,6 +18,7 @@
   position: sticky;
   top: 0;
   z-index: 3;
+  padding-bottom: 10px;
   background: var(--panel);
 }
 
@@ -25,48 +26,93 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 8px 12px;
-  background: var(--panel);
-  border-bottom: 1px solid var(--rule);
+  gap: 10px;
+  padding: 12px 14px 10px;
 }
 
-.guide-title { font-size: 15px; font-weight: 700; }
-.guide-close, .guide-reset { min-height: 24px; }
+.guide-title {
+  margin: 0;
+  font-family: var(--font-head);
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text);
+}
+
+.guide-close,
+.guide-reset,
+.guide-expand {
+  min-height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+  background: var(--card);
+  border: 1px solid var(--edge);
+  border-radius: var(--r-control);
+  box-shadow: var(--lift);
+}
+.guide-close:hover:not(:disabled),
+.guide-reset:hover:not(:disabled),
+.guide-expand:hover:not(:disabled) {
+  background: var(--card-2);
+  color: var(--text);
+  transform: none;
+}
 
 .guide-tabs {
-  display: flex;
-  border-bottom: 1px solid var(--rule);
-  background: var(--surface);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
+  align-items: stretch;
+  gap: 2px;
+  margin: 0 14px;
+  padding: 3px;
+  background: var(--well);
+  border: 1px solid var(--edge);
+  border-radius: var(--r-pill);
+  box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.2);
 }
 
 .guide-tabs [role="tab"] {
-  flex: 1 1 50%;
+  flex: 1 1 0;
   min-width: 0;
-  min-height: 24px;
-  padding: 8px 10px;
-  border: 0;
-  border-bottom: 3px solid transparent;
-  border-radius: 0;
+  min-height: 32px;
+  padding: 5px 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 1px solid transparent;
+  border-radius: var(--r-pill);
   background: transparent;
   color: var(--muted);
+  font-size: 12px;
   font-weight: 600;
-  line-height: 1.25;
-  white-space: normal;
+  line-height: 1.2;
+  white-space: nowrap;
   text-align: center;
+  box-shadow: none;
 }
-
 .guide-tabs [role="tab"]:hover:not(:disabled) {
-  background: var(--panel);
+  background: transparent;
   border-color: transparent;
-  border-bottom-color: var(--rule);
   color: var(--text);
+  transform: none;
 }
-
 .guide-tabs [role="tab"][aria-selected="true"] {
-  background: var(--panel);
+  background: var(--card-2);
+  border-color: var(--edge);
   color: var(--text);
-  border-bottom-color: var(--brand);
+  box-shadow: var(--lift);
+}
+.guide-tabs [role="tab"][aria-selected="true"]::before {
+  content: "";
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--brand);
 }
 
 /* ---------- panel and progress ---------- */
@@ -74,30 +120,49 @@
 .guide-panel {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 10px 12px 24px;
+  gap: 12px;
+  padding: 4px 14px 28px;
 }
 
-.guide-intro { color: var(--muted); }
+.guide-intro {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--muted);
+}
 
 .guide-progress {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: 6px 10px;
-  padding: 8px 10px;
-  background: var(--surface);
-  border: 1px solid var(--rule);
-  border-radius: var(--radius);
+  gap: 8px 10px;
+  padding: 10px 12px;
+  background: var(--card);
+  border: 1px solid var(--edge);
+  border-radius: var(--r-block);
+  box-shadow: var(--lift);
 }
 
-.guide-count { font-weight: 700; font-variant-numeric: tabular-nums; }
+.guide-count {
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+.guide-progress-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
 
 .guide-bar {
   grid-column: 1 / -1;
   height: 6px;
   background: var(--rule);
-  border-radius: var(--radius);
+  border-radius: var(--r-pill);
+  box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.3);
   overflow: hidden;
 }
 
@@ -106,10 +171,11 @@
   height: 100%;
   width: 0%;
   background: var(--brand);
-  transition: width 0.15s ease;
+  border-radius: var(--r-pill);
+  transition: width var(--dur) var(--ease);
 }
 
-/* ---------- steps ---------- */
+/* ---------- steps: connected vertical list ---------- */
 
 .guide-steps {
   list-style: none;
@@ -118,115 +184,214 @@
 }
 
 .guide-step {
-  padding: 10px 0;
-  border-bottom: 1px solid var(--rule);
-  scroll-margin-top: 116px;
+  position: relative;
+  padding: 8px 0 10px 38px;
+  scroll-margin-top: 120px;
 }
 
-.guide-step:last-child { border-bottom: 0; }
+/* thin line joining the number badges */
+.guide-step::before {
+  content: "";
+  position: absolute;
+  left: 14px;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--rule);
+}
+.guide-step:first-child::before { top: 24px; }
+.guide-step:last-child::before { bottom: calc(100% - 24px); }
+.guide-step:only-child::before { display: none; }
+
+.guide-num {
+  position: absolute;
+  left: 0;
+  top: 8px;
+  z-index: 1;
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--card);
+  border: 1px solid var(--edge);
+  box-shadow: var(--lift);
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--text);
+}
+.guide-num .icon { width: 14px; height: 14px; }
+.guide-step.is-done .guide-num { color: var(--ok); background: var(--card-2); }
 
 .guide-step-head {
   display: flex;
   align-items: flex-start;
-  gap: 8px;
+  gap: 6px;
 }
 
-.guide-num {
-  flex: none;
-  width: 24px;
-  height: 24px;
-  line-height: 24px;
-  text-align: center;
-  font-family: var(--mono);
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--brand-text);
-  background: var(--brand);
-  border-radius: 50%;
-}
-
-.guide-step.is-done .guide-num {
-  background: var(--muted);
-  color: var(--panel);
-}
-
-.guide-check {
+.guide-step-toggle {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 28px;
   display: flex;
-  flex: 1 1 auto;
-  align-items: flex-start;
-  gap: 8px;
-  min-height: 24px;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin: -3px 0;
+  padding: 3px 4px;
+  background: transparent;
+  border: 0;
+  border-radius: var(--r-control);
+  box-shadow: none;
+  color: var(--text);
+  font: inherit;
+  white-space: normal;
+  text-align: left;
   cursor: pointer;
 }
+.guide-step-toggle:hover:not(:disabled) {
+  background: var(--card);
+  color: var(--text);
+  transform: none;
+}
 
+.guide-step-title {
+  flex: 1 1 0;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--text);
+}
+.guide-step.is-done .guide-step-title { color: var(--muted); }
+
+.guide-chevron {
+  flex: none;
+  position: relative;
+  width: 16px;
+  height: 16px;
+  margin-top: 3px;
+  margin-left: auto;
+  color: var(--muted);
+  transition: transform var(--dur) var(--ease);
+}
+.guide-chevron::before {
+  content: "";
+  position: absolute;
+  left: 4px;
+  top: 4px;
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+}
+.guide-step.is-open .guide-chevron { transform: rotate(90deg); }
+
+.guide-warn-mark {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--warn);
+}
+.guide-warn-mark .icon { width: 13px; height: 13px; }
+.guide-step.is-open .guide-warn-mark { display: none; }
+
+.guide-check {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  min-height: 28px;
+  margin: -3px -3px 0 0;
+  border-radius: var(--r-control);
+  cursor: pointer;
+}
 .guide-check input {
   width: 20px;
   height: 20px;
-  margin-top: 2px;
+  margin: 0;
   accent-color: var(--brand);
+  cursor: pointer;
 }
-
-.guide-step-title { font-weight: 700; line-height: 1.35; }
-.guide-step.is-done .guide-step-title { color: var(--muted); }
 
 .guide-body {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  margin: 6px 0 0 32px;
+  gap: 7px;
+  margin: 8px 0 0;
+  font-size: 13.5px;
 }
+.guide-step:not(.is-open) .guide-body { display: none; }
+.guide-body[hidden] { display: none; }
 
-.guide-body p { line-height: 1.45; }
+.guide-body p { margin: 0; line-height: 1.45; color: var(--text); }
 
 .guide-sub {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 5px;
   margin: 0;
   padding-left: 18px;
   list-style: disc;
+  line-height: 1.45;
 }
 
 .guide-confirm {
   display: flex;
   align-items: flex-start;
-  gap: 5px;
+  gap: 6px;
+  margin: 0;
   color: var(--muted);
   font-size: 12px;
 }
-
 .guide-confirm .icon { flex: none; margin-top: 3px; }
 
+/* Warnings: rounded tinted block, icon and word */
 .guide-warn {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
-  gap: 2px 6px;
-  padding: 8px 10px;
+  gap: 4px 8px;
+  padding: 9px 11px;
   background: var(--warn-soft);
+  border: 1px solid var(--edge);
   border-left: 3px solid var(--warn);
-  border-radius: var(--radius);
+  border-radius: var(--r-block);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.45;
 }
-
-.guide-warn .state { flex: none; }
+.guide-warn .state { flex: none; font-weight: 700; }
 .guide-warn .state-warning { color: var(--warn); }
 
 .guide-live {
-  padding: 6px 8px;
-  background: var(--surface);
-  border: 1px dashed var(--rule);
-  border-radius: var(--radius);
+  padding: 8px 10px;
+  background: var(--well);
+  border: 1px solid var(--rule-soft);
+  border-radius: var(--r-control);
+  box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.18);
   font-size: 12.5px;
+  color: var(--text);
 }
-
+.guide-live p { color: var(--text); }
 .guide-live p + p { margin-top: 3px; }
+.guide-live[hidden] { display: none; }
 
 .guide-live-list {
   margin: 4px 0 0;
   padding-left: 18px;
   list-style: disc;
 }
-
 .guide-live-list li { overflow-wrap: anywhere; }
 
 /* ---------- callout that links to the machine checklist (G-code and Tool setup tabs) ---------- */
@@ -238,7 +403,7 @@
   gap: 6px 8px;
   padding: 8px 12px;
   background: var(--warn-soft);
-  border-bottom: 1px solid var(--rule);
+  border-bottom: 1px solid var(--edge);
   border-left: 3px solid var(--warn);
 }
 
@@ -248,7 +413,7 @@
 .guide-callout-text { flex: 1 1 60%; min-width: 0; }
 .guide-callout button.link { flex: 0 0 auto; min-height: 24px; }
 
-.setup-callout { border-top: 1px solid var(--rule); }
+.setup-callout { border-top: 1px solid var(--edge); }
 
 /* ---------- glossary terms and popover ---------- */
 
@@ -279,30 +444,37 @@
 .term[aria-describedby] {
   background: none;
   color: inherit;
+  transform: none;
   text-decoration-style: solid;
   text-decoration-color: var(--text);
 }
 
+/* Tooltip popover: a float card */
 .term-tip {
   position: fixed;
   top: 0;
   left: 0;
   z-index: 200;
   max-width: min(300px, calc(100vw - 16px));
-  padding: 8px 10px;
-  background: var(--panel);
+  padding: 10px 12px;
+  background: var(--float);
   color: var(--text);
-  border: 1px solid var(--rule);
-  border-left: 3px solid var(--brand);
-  border-radius: var(--radius);
-  box-shadow: 0 4px 14px rgb(0 0 0 / 0.35);
+  border: 1px solid var(--edge);
+  border-radius: var(--r-block);
+  box-shadow: var(--lift-float);
   font-size: 12.5px;
-  line-height: 1.4;
+  line-height: 1.45;
   white-space: normal;
   overflow-wrap: anywhere;
 }
+.term-tip[hidden] { display: none; }
 
-.term-tip strong { display: block; font-weight: 700; margin-bottom: 2px; }
+.term-tip strong {
+  display: block;
+  font-weight: 700;
+  margin-bottom: 2px;
+  color: var(--text);
+}
 .term-tip strong::first-letter { text-transform: uppercase; }
 
 /* ---------- copy status in the G-code toolbar ---------- */
@@ -314,18 +486,30 @@
 @media (pointer: coarse), (max-width: 599px) {
   .guide-close,
   .guide-reset,
+  .guide-expand,
   .guide-tabs [role="tab"],
+  .guide-step-toggle,
   .guide-check {
     min-height: 44px;
   }
 
-  .guide-close, .guide-reset { min-width: 44px; }
-  .guide-check { align-items: center; padding: 4px 0; }
-  .guide-check input { width: 22px; height: 22px; margin-top: 0; }
+  .guide-close, .guide-reset, .guide-expand { min-width: 44px; }
+  .guide-tabs [role="tab"] { padding: 6px 10px; }
+  .guide-step { padding: 8px 0 10px 40px; }
+  .guide-num { top: 14px; }
+  .guide-step:first-child::before { top: 28px; }
+  .guide-step-toggle { margin: 0; padding: 4px 6px; align-items: center; }
+  .guide-chevron { margin-top: 0; }
+  .guide-check { min-width: 44px; margin: -4px -4px 0 0; }
+  .guide-check input { width: 24px; height: 24px; }
   .guide-callout button.link { min-height: 44px; padding: 0 4px; }
 
   /* Inline padding enlarges the tap area of a term without moving the line of text. */
   .term { margin: -14px -9px; padding: 14px 9px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .guide-chevron { transition: none; }
 }
 
 @media print {

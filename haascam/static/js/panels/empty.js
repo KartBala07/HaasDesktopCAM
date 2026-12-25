@@ -3,7 +3,6 @@
 import { h, clear, MATERIALS, fix } from "../dom.js";
 import { state } from "../store.js";
 import { api } from "../api.js";
-import { stockCard } from "../stock.js";
 
 // DESIGN.md section 10: fallback numbers when /api/health has not loaded yet
 const FALLBACK_DEFAULTS = {
@@ -11,6 +10,82 @@ const FALLBACK_DEFAULTS = {
   vise: { margin_xy: 0.1, fixture_height: 1.0, tabs: 0 },
 };
 const WH_LABEL = { vise: "Vise", board: "Sacrificial board" };
+const WH_NOTE = {
+  vise: "Clamps the stock in the vise jaws with grip stock under the part.",
+  board: "Fixes the stock to a sacrificial board with tabs instead of a vise.",
+};
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+function svg(tag, attrs, ...kids) {
+  const el = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v !== null && v !== undefined && v !== false) el.setAttribute(k, String(v));
+  }
+  for (const kid of kids) {
+    if (kid !== null && kid !== undefined) el.append(kid);
+  }
+  return el;
+}
+
+function uploadIcon() {
+  return svg("svg", { class: "empty-drop-icon", viewBox: "0 0 24 24", "aria-hidden": "true", focusable: "false" },
+    svg("path", { d: "M12 16V4.5" }),
+    svg("path", { d: "M7.5 9 12 4.5 16.5 9" }),
+    svg("path", { d: "M4 15.5v3A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5v-3" }));
+}
+
+// Small line icons: each fits the part it stands for.
+const SAMPLE_SHAPES = {
+  mounting_plate: [
+    ["rect", { x: 3, y: 6, width: 18, height: 12, rx: 1.5 }],
+    ["circle", { cx: 7, cy: 10, r: 1.1 }],
+    ["circle", { cx: 16, cy: 10, r: 1.1 }],
+    ["circle", { cx: 11.5, cy: 14, r: 1.4 }],
+    ["path", { d: "M14.5 14h3" }],
+  ],
+  sensor_housing: [
+    ["rect", { x: 4, y: 5, width: 16, height: 14, rx: 3 }],
+    ["rect", { x: 8, y: 9, width: 8, height: 6, rx: 1 }],
+    ["circle", { cx: 7, cy: 8, r: 0.7 }],
+    ["circle", { cx: 17, cy: 16, r: 0.7 }],
+  ],
+  domed_knob: [
+    ["path", { d: "M4 17v-2a8 8 0 0 1 16 0v2" }],
+    ["path", { d: "M3 17h18" }],
+    ["path", { d: "M12 7v3" }],
+  ],
+  undercut_bracket: [
+    ["path", { d: "M4 5h6v9h10v5H4z" }],
+    ["path", { d: "M10 8h4" }],
+    ["circle", { cx: 16, cy: 11, r: 1.1 }],
+  ],
+  oversize_rail: [
+    ["rect", { x: 2, y: 9, width: 20, height: 6, rx: 1.2 }],
+    ["circle", { cx: 6, cy: 12, r: 0.9 }],
+    ["circle", { cx: 12, cy: 12, r: 0.9 }],
+    ["circle", { cx: 18, cy: 12, r: 0.9 }],
+    ["path", { d: "M2 6.5h20 M2 17.5h20" }],
+  ],
+  mm_plate: [
+    ["rect", { x: 4, y: 6, width: 16, height: 12, rx: 1.5 }],
+    ["rect", { x: 7, y: 10, width: 5, height: 4, rx: 0.8 }],
+    ["circle", { cx: 16, cy: 10, r: 1 }],
+    ["path", { d: "M15 14h4 M15 16h4" }],
+  ],
+};
+
+const PROBLEM_SAMPLES = new Set(["undercut_bracket", "oversize_rail"]);
+
+function sampleIcon(name) {
+  const shapes = SAMPLE_SHAPES[name] || SAMPLE_SHAPES.mounting_plate;
+  return svg("svg", { class: "sample-svg", viewBox: "0 0 24 24", "aria-hidden": "true", focusable: "false" },
+    ...shapes.map(([tag, attrs]) => svg(tag, attrs)));
+}
+
+function cleanTitle(title) {
+  return String(title || "").replace(/\s*\((?:should|will)[^)]*\)\s*$/i, "");
+}
 
 function defaultsFor(mode) {
   return state.health?.workholding_defaults?.[mode] || FALLBACK_DEFAULTS[mode];
@@ -50,9 +125,10 @@ export function createEmpty(ctx, root) {
     onclick: () => setWorkholding(mode),
   }, WH_LABEL[mode]));
   const whTabs = h("div", { class: "seg-switch", id: "workholding", role: "tablist", "aria-label": "Held in" }, whButtons);
+  const holdNote = h("p", { class: "empty-hold-note" });
 
   const fileInput = h("input", {
-    type: "file", accept: ".step,.stp", class: "sr-only", id: "step-file",
+    type: "file", accept: ".step,.stp", class: "drop-file-input", id: "step-file",
     onchange: () => {
       take(fileInput.files);
       fileInput.value = "";
@@ -60,8 +136,9 @@ export function createEmpty(ctx, root) {
   });
   const message = h("p", { class: "empty-message", role: "alert" });
   const drop = h("label", { class: "dropzone", for: "step-file" },
+    uploadIcon(),
     h("strong", null, "Drop a .step or .stp file here"),
-    h("span", null, "or click to choose a file (50 MB at most)"),
+    h("span", { class: "drop-hint" }, "or click to choose a file (50 MB at most)"),
     fileInput);
 
   // ---------- quick stock size ----------
@@ -75,29 +152,44 @@ export function createEmpty(ctx, root) {
   const unitSwitch = h("div", { class: "seg-switch", role: "group", "aria-label": "Quick stock units" }, unitButtons);
   const quickHint = h("p", { class: "quick-hint" });
   const quickResult = h("div", { class: "quick-result", "aria-live": "polite" });
-  const quickStock = h("section", { class: "quick-stock", "aria-labelledby": "quick-title" },
-    h("h3", { id: "quick-title" }, "Quick stock size"),
-    h("div", { class: "quick-row" },
-      h("div", { class: "field" }, h("label", { for: "quick-x" }, "Part X"), qx),
-      h("div", { class: "field" }, h("label", { for: "quick-y" }, "Part Y"), qy),
-      h("div", { class: "field" }, h("label", { for: "quick-z" }, "Part Z"), qz),
-      h("div", { class: "q-units" }, h("span", { class: "lab quick-hint" }, "Units"), unitSwitch)),
-    quickHint,
-    quickResult);
+  const quickStock = h("section", { class: "card quick-stock", "aria-labelledby": "quick-title" },
+    h("h3", { id: "quick-title", class: "card-title" }, "Quick stock size"),
+    h("div", { class: "quick-grid" },
+      h("div", { class: "quick-inputs" },
+        h("div", { class: "quick-row" },
+          h("div", { class: "field" }, h("label", { for: "quick-x" }, "Part X"), qx),
+          h("div", { class: "field" }, h("label", { for: "quick-y" }, "Part Y"), qy),
+          h("div", { class: "field" }, h("label", { for: "quick-z" }, "Part Z"), qz),
+          h("div", { class: "q-units" }, h("span", { class: "lab" }, "Units"), unitSwitch)),
+        quickHint),
+      quickResult));
 
   const cards = h("div", { class: "samples" });
 
+  const hero = h("header", { class: "empty-hero" },
+    h("h1", { class: "empty-hero-title" }, "Turn a STEP file into ", h("span", { class: "empty-nowrap" }, "G-code")),
+    h("p", { class: "empty-hero-sub" }, "For the Haas Desktop Mill. Checks the part, plans the tools and cuts, and lists what to verify before cutting."),
+    h("ol", { class: "empty-steps", "aria-label": "Three steps" },
+      [["1", "Drop your part"], ["2", "Check setup and stock"], ["3", "Download the G-code"]]
+        .map(([n, text]) => h("li", { class: "empty-step" },
+          h("span", { class: "empty-step-num", "aria-hidden": "true" }, n),
+          h("span", null, text)))));
+
+  const mainCard = h("section", { class: "card empty-main", "aria-label": "Open a part" },
+    h("div", { class: "empty-main-grid" },
+      drop,
+      h("div", { class: "empty-opts" },
+        h("div", { class: "empty-field" }, h("label", { for: "new-material" }, "Material"), material),
+        h("div", { class: "empty-field" }, h("span", { class: "lab" }, "Held in"), whTabs, holdNote))),
+    message);
+
   root.append(h("div", { class: "empty-inner" },
-    h("p", { class: "empty-lead" }, "Turn a STEP file into G-code for a Haas Desktop Mill."),
-    h("p", { class: "empty-intro muted" }, "Checks the part against the machine, plans the tools and cuts, and lists what to verify before cutting."),
-    h("h2", null, "Open a part"),
-    h("div", { class: "empty-row" },
-      h("div", { class: "empty-col" }, h("label", { for: "new-material" }, "Material"), material),
-      h("div", { class: "empty-col" }, h("span", { class: "lab" }, "Held in"), whTabs)),
-    drop, message,
+    hero,
+    mainCard,
     quickStock,
-    h("h2", null, "Sample parts"),
-    cards));
+    h("section", { class: "empty-samples", "aria-labelledby": "samples-title" },
+      h("h2", { id: "samples-title", class: "empty-samples-title" }, "Or try a sample part"),
+      cards)));
 
   for (const type of ["dragenter", "dragover"]) {
     root.addEventListener(type, (e) => {
@@ -136,9 +228,13 @@ export function createEmpty(ctx, root) {
       type: "button", class: "sample",
       onclick: () => ctx.actions.createJob({ sample: s.name, settings: settings() }),
     },
-      h("strong", null, s.title),
-      h("span", null, s.description),
-      h("span", { class: "mono muted" }, `${s.name}.step`))));
+      h("span", { class: "sample-top" },
+        h("span", { class: "sample-icon" }, sampleIcon(s.name)),
+        h("span", { class: "sample-head" },
+          h("strong", null, cleanTitle(s.title)),
+          PROBLEM_SAMPLES.has(s.name) ? h("span", { class: "pill" }, "Shows a problem") : null)),
+      h("span", { class: "sample-desc" }, s.description),
+      h("span", { class: "sample-file mono" }, `${s.name}.step`))));
   }
 
   // ---------- workholding + units + quick stock ----------
@@ -177,8 +273,9 @@ export function createEmpty(ctx, root) {
       input.step = "any";
       input.title = unit === "mm" ? "Millimetres" : "Inches";
     }
+    holdNote.textContent = WH_NOTE[workholding];
     const d = defaultsFor(workholding);
-    quickHint.textContent = `Shows the smallest block to cut for a part this size, held in the ${workholding === "vise" ? "vise" : "sacrificial board"} chosen above (margin ${fix(d.margin_xy, 3)} in, top allowance 0.020 in).`;
+    quickHint.textContent = `Smallest block for this part, held in the ${workholding === "vise" ? "vise" : "sacrificial board"} chosen above (margin ${fix(d.margin_xy, 3)} in per side, top allowance 0.020 in).`;
   }
 
   function quickSizeInches() {
@@ -223,10 +320,29 @@ export function createEmpty(ctx, root) {
 
   function renderQuick() {
     clear(quickResult);
-    if (quickError) return quickResult.append(h("p", { class: "field-error" }, quickError));
-    if (!quickPlan) return quickResult.append(h("p", { class: "muted quick-hint" }, quickNote));
-    const d = defaultsFor(workholding);
-    quickResult.append(stockCard(quickPlan, { up_axis: "+Z", fixture_height: d.fixture_height, compact: true }));
+    const plan = quickError ? null : quickPlan;
+    const vals = plan?.minimum || null;
+    const stats = h("div", { class: `quick-stats${vals ? "" : " is-empty"}` },
+      [["X", 0], ["Y", 1], ["Z", 2]].map(([axis, i]) => h("div", { class: "quick-stat" },
+        h("span", { class: "stat-label" }, `${axis} stock minimum (in)`),
+        h("span", { class: "stat-value" }, vals ? fix(vals[i], 3) : "—"))));
+    quickResult.append(stats);
+    if (quickError) {
+      quickResult.append(h("p", { class: "field-error" }, quickError));
+      return;
+    }
+    if (!plan) {
+      if (quickNote) quickResult.append(h("p", { class: "quick-note" }, quickNote));
+      return;
+    }
+    if (!plan.ok) {
+      const short = (plan.short || [])
+        .map((x) => `${String(x.axis).toUpperCase()} needs ${fix(x.need, 3)} in, set ${fix(x.have, 3)} in`)
+        .join("; ");
+      quickResult.append(h("p", { class: "quick-note is-warn" }, short || "This block is too small for the part."));
+    } else {
+      quickResult.append(h("p", { class: "quick-note" }, `Cut a block at least this size, in the ${workholding === "vise" ? "vise" : "board"}.`));
+    }
   }
 
   renderSamples();

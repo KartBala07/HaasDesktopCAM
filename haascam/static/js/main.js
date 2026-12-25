@@ -63,7 +63,9 @@ const guides = createGuides($("guides"), { button: $("open-guides"), getJob: () 
 
 const tabButtons = new Map();
 for (const [key, title] of TABS) {
-  const button = h("button", { type: "button", role: "tab", id: `tab-${key}`, "aria-controls": "panel", onclick: () => actions.setTab(key) }, title);
+  const [num, ...rest] = title.split(" ");
+  const button = h("button", { type: "button", role: "tab", id: `tab-${key}`, "aria-controls": "panel", onclick: () => actions.setTab(key) },
+    h("span", { class: "step-n" }, num), " ", h("span", { class: "step-name" }, rest.join(" ")));
   tabButtons.set(key, button);
   $("tabs").append(button);
 }
@@ -86,11 +88,24 @@ const modeSelect = h("select", { "aria-label": "What to export", onchange: () =>
 const exportButton = h("button", { type: "button", class: "primary", "aria-describedby": "export-reason", onclick: () => actions.exportJob(state.exportMode) }, "Export");
 const exportReason = h("p", { id: "export-reason", class: "export-reason" });
 $("status-strip").append(findingsButton, h("div", { class: "export" }, modeSelect, exportButton), exportReason);
+$("status-strip").prepend($("ask")); // one docked bar: Ask and the findings/export row
+
+// Steps that are honestly finished, from the job's own state.
+function tabDone(key, job) {
+  if (!job) return false;
+  if (key === "part") return !!job.part && job.status !== "analyzing";
+  if (key === "gcode") return job.status === "ready" && !!job.programs && !!job.validation
+    && !(job.findings || []).some((f) => f.code === "tools-changed");
+  return false;
+}
+const DONE_TITLE = { part: "Part analysed", gcode: "G-code generated" };
 
 // ---------------- rendering ----------------
 
 let jobsSignature = "";
 let progressSignature = "";
+let lastPanelTab = null;
+let enterTimer = 0;
 
 function renderTopbar() {
   const status = $("ai-status");
@@ -182,6 +197,7 @@ function render() {
   renderTopbar();
   guides.update();
   if (!open) {
+    lastPanelTab = null;
     empty.update();
     return;
   }
@@ -189,6 +205,10 @@ function render() {
     const on = key === state.tab;
     button.setAttribute("aria-selected", String(on));
     button.tabIndex = on ? 0 : -1;
+    const done = tabDone(key, state.job);
+    button.classList.toggle("is-done", done);
+    if (done) button.title = DONE_TITLE[key];
+    else button.removeAttribute("title");
   }
   const panel = $("panel");
   const view = panels[state.tab];
@@ -198,6 +218,17 @@ function render() {
     panel.setAttribute("aria-labelledby", `tab-${state.tab}`);
     panel.dataset.tab = state.tab;
     panel.scrollTop = 0;
+    if (lastPanelTab !== null && lastPanelTab !== state.tab) {
+      // entry motion once per tab change, never on a poll re-render
+      panel.dataset.enter = "";
+      clearTimeout(enterTimer);
+      enterTimer = setTimeout(() => { delete panel.dataset.enter; }, 340);
+    }
+    if (lastPanelTab !== state.tab) { // on phones the step bar scrolls sideways: show the current step
+      const bar = $("tabs"), tab = tabButtons.get(state.tab);
+      if (tab) bar.scrollLeft = tab.offsetLeft - bar.offsetLeft - (bar.clientWidth - tab.offsetWidth) / 2;
+    }
+    lastPanelTab = state.tab;
   }
   if (state.job) {
     view.update();

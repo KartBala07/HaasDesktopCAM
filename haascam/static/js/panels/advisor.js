@@ -1,7 +1,7 @@
 // Orientation advisor: checks orientations after a part is analyzed and shows
 // the recommended setup with a diagram and a comparison table (DESIGN.md section 10).
 
-import { h, clear, fix, state as stateTag, count } from "../dom.js";
+import { h, clear, fix, state as stateTag, count, icon } from "../dom.js";
 import { state, isRunning } from "../store.js";
 import { api } from "../api.js";
 import { stockDiagram } from "../stock.js";
@@ -114,7 +114,7 @@ export function createAdvisor(ctx, { use }) {
     }
 
     const reasons = rec.reasons?.length
-      ? h("ul", { class: "advisor-reasons" }, rec.reasons.map((r) => h("li", null, r)))
+      ? h("ul", { class: "advisor-reasons" }, rec.reasons.map((r) => h("li", null, icon("ok"), h("span", null, r))))
       : null;
 
     const cautions = rec.cautions?.length
@@ -170,7 +170,7 @@ export function createAdvisor(ctx, { use }) {
     clear(el).append(
       h("div", { class: "advisor-body" },
         h("div", { class: "advisor-text" },
-          h("div", { class: "advisor-verdict" }, verdict),
+          h("div", { class: "advisor-verdict" }, h("span", { class: "pill" }, verdict)),
           h("p", { class: "advisor-orientation" }, `Model ${rec.up_axis} face up, rotated ${rec.rotate_z} deg`),
           ...controls,
           reasons,

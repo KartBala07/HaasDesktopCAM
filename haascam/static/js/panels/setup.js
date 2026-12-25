@@ -28,9 +28,9 @@ function sheet(job, checks, onCheck, ctx) {
   return job.setup.map((step, i) => {
     const tool = toolById(step.tool_id);
     const known = ["sonnet", "haiku", "rules"].includes(step.written_by);
-    return h("section", { class: "setup-step" },
+    return h("section", { class: "setup-step card" },
       h("div", { class: "setup-head" },
-        h("h2", null, step.title),
+        h("h2", { class: "card-title" }, step.title),
         h("dl", { class: "slots mono" },
           [["T", step.t], ["H", step.h], ["D", step.d]].map(([k, v]) => h("div", null,
             h("dt", null, ctx && k === "H" ? term("tlo", "H") : k), h("dd", null, v)))),
@@ -42,8 +42,14 @@ function sheet(job, checks, onCheck, ctx) {
       ctx && job.findings.some((f) => uncalibratedTool(f) === step.t) ? calibrateButton(step.t, ctx) : null,
       h("ol", { class: "setup-list" }, step.steps.map((text, j) => {
         const id = `${i}.${j}`;
-        return h("li", null, h("label", null,
-          h("input", { type: "checkbox", checked: checks.has(id), onchange: onCheck ? (e) => onCheck(id, e.target.checked) : null }),
+        return h("li", { class: checks.has(id) ? "done" : null }, h("label", null,
+          h("input", {
+            type: "checkbox", checked: checks.has(id),
+            onchange: onCheck ? (e) => {
+              e.target.closest("li").classList.toggle("done", e.target.checked);
+              onCheck(id, e.target.checked);
+            } : null,
+          }),
           h("span", null, text)));
       })),
       h("p", { class: "written-by muted" }, "Wording by ", known ? tierBadge(step.written_by) : step.written_by));
@@ -64,7 +70,7 @@ export function renderPrintSheet(root) {
 }
 
 export function createSetupPanel(ctx) {
-  const el = h("div", { class: "setup" });
+  const el = h("div", { class: "setup stack" });
   let signature = "";
 
   function render(job) {
@@ -76,8 +82,12 @@ export function createSetupPanel(ctx) {
     const key = storageKey();
     const checks = loadChecks(key);
     const total = job.setup.reduce((n, s) => n + s.steps.length, 0);
-    const progress = h("p", { class: "muted" });
-    const say = () => { progress.textContent = `${checks.size} of ${count(total, "step")} checked.`; };
+    const progress = h("p", { class: "hint" });
+    const fill = h("div", { class: "progress-fill" });
+    const say = () => {
+      progress.textContent = `${checks.size} of ${count(total, "step")} checked.`;
+      fill.style.width = total ? `${Math.round((checks.size / total) * 100)}%` : "0";
+    };
     const onCheck = (id, on) => {
       if (on) checks.add(id);
       else checks.delete(id);
@@ -87,17 +97,21 @@ export function createSetupPanel(ctx) {
     say();
     const stale = job.findings.some((f) => f.severity === "error");
     el.append(
-      h("div", { class: "guide-callout setup-callout", role: "note" },
-        h("span", { class: "guide-callout-text" }, "Before cutting, work through the machine checklist: hold the stock, set G54, touch off every tool and prove the program out."),
-        h("button", { type: "button", class: "link", onclick: () => ctx.actions.openGuide?.("machine") }, "Open the machine checklist")),
-      h("p", { class: "hint setup-terms pad-x" }, "Terms: ",
-        term("tlo", "H offset"), ", ", term("touch_off", "touch off"), ", ", term("stickout"), ", ",
-        term("collet"), ", ", term("parallels"), ", ", term("m00", "M00"), "."),
-      h("div", { class: "toolbar" },
-        h("button", { type: "button", onclick: () => window.print() }, "Print sheet"),
-        h("button", { type: "button", onclick: () => { saveChecks(key, new Set()); render(state.job); } }, "Clear checks"),
-        progress),
-      stale ? h("p", { class: "pad-x" }, stateTag("error", "This job has errors. Do not set up the machine from this sheet until they are fixed.")) : "",
+      h("div", { class: "card setup-progress" },
+        h("h2", { class: "card-title" }, "Tool setup"),
+        h("div", { class: "guide-callout", role: "note" },
+          h("span", { class: "guide-callout-text" }, "Before cutting, work through the machine checklist: hold the stock, set G54, touch off every tool and prove the program out."),
+          h("button", { type: "button", class: "link", onclick: () => ctx.actions.openGuide?.("machine") }, "Open the machine checklist")),
+        h("div", { class: "toolbar" },
+          h("button", { type: "button", onclick: () => window.print() }, "Print sheet"),
+          h("button", { type: "button", onclick: () => { saveChecks(key, new Set()); render(state.job); } }, "Clear checks")),
+        h("div", { class: "setup-progress-row" },
+          h("div", { class: "progress-track", role: "progressbar", "aria-label": "Setup steps checked", "aria-valuemin": "0", "aria-valuemax": String(total), "aria-valuenow": String(checks.size) }, fill),
+          progress),
+        h("p", { class: "hint setup-terms" }, "Terms: ",
+          term("tlo", "H offset"), ", ", term("touch_off", "touch off"), ", ", term("stickout"), ", ",
+          term("collet"), ", ", term("parallels"), ", ", term("m00", "M00"), ".")),
+      stale ? h("div", { class: "card" }, h("p", null, stateTag("error", "This job has errors. Do not set up the machine from this sheet until they are fixed."))) : "",
       ...sheet(job, checks, onCheck, ctx));
   }
 

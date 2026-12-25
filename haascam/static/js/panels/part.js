@@ -68,9 +68,9 @@ const FEATURE_KINDS = [
 ];
 
 export function createPartPanel(ctx) {
-  const summary = h("div");
-  const extra = h("div");
-  const form = h("form", { class: "settings", novalidate: true, onsubmit: (e) => { e.preventDefault(); reanalyze(); } });
+  const summary = h("div", { class: "stack-plain" });
+  const extra = h("div", { class: "stack-plain" });
+  const form = h("form", { class: "settings card", novalidate: true, onsubmit: (e) => { e.preventDefault(); reanalyze(); } });
   const stockSlot = h("div");
   const inputs = new Map();
   const errorSlots = new Map();
@@ -81,9 +81,9 @@ export function createPartPanel(ctx) {
   const reButton = h("button", { type: "button", class: "primary", onclick: () => reanalyze() }, "Re-analyze");
   const genButton = h("button", { type: "button", onclick: () => ctx.actions.generate() }, "Generate G-code");
   const reason = h("p", { class: "action-reason" });
-  const actions = h("div", { class: "actions sticky" }, discard, reButton, genButton, reason);
+  const actions = h("div", { class: "actions sticky" }, genButton, reButton, discard, reason);
   const empty = h("p", { class: "muted pad" });
-  const el = h("div", { class: "part" }, empty, summary, form, extra, actions);
+  const el = h("div", { class: "part stack" }, empty, summary, form, extra, actions);
 
   let signature = "";
   let builtFor = null;
@@ -117,7 +117,7 @@ export function createPartPanel(ctx) {
   }
 
   form.append(
-    h("h2", null, "Setup"),
+    h("h2", { class: "card-title" }, "Settings"),
     ...GROUPS.map(([title, fields]) => h("fieldset", null,
       h("legend", null, title),
       h("div", { class: "field-grid" }, fields.map(field)))),
@@ -204,7 +204,7 @@ export function createPartPanel(ctx) {
       const label = n === 1 ? one : plural;
       return h("button", {
         type: "button",
-        class: `feature-count kind-${kind}`,
+        class: `feature-count pill kind-${kind}`,
         title: `Show ${plural} in the Features tab`,
         onclick: () => ctx.actions.setTab("features"),
       },
@@ -222,16 +222,16 @@ export function createPartPanel(ctx) {
       const scale = Math.max(travel, stock);
       const over = stock > travel;
       const pct = (v) => `${Math.min(100, (v / scale) * 100)}%`;
-      return h("div", { class: `bar-row${over ? " over" : ""}` },
+      const tooltip = `Part ${fix(size, 3)} in (${mm(size)} mm) / Stock ${fix(stock, 3)} in (${mm(stock)} mm) / Travel ${fix(travel, 2)} in`;
+      return h("div", { class: `bar-row${over ? " over" : ""}`, title: tooltip },
         h("span", { class: "bar-axis" }, axis.toUpperCase()),
         h("div", { class: "bar", role: "img", "aria-label": `${axis.toUpperCase()}: part ${fix(size, 3)} inch, stock ${fix(stock, 3)} inch, travel ${travel} inch` },
           h("span", { class: "bar-stock", style: `width:${pct(stock)}` }),
           h("span", { class: "bar-part", style: `width:${pct(size)}` }),
           over ? h("span", { class: "bar-limit", style: `left:${pct(travel)}` }) : null),
         over ? stateTag("error", "Exceeds travel") : stateTag("ok", "Fits"),
-        h("p", { class: "bar-text mono" },
-          h("span", null, `Part ${fix(size)} in / ${mm(size)} mm`),
-          h("span", { class: "muted" }, `Stock ${fix(stock)} in / ${mm(stock)} mm, travel ${fix(travel, 2)} in`)));
+        h("p", { class: "bar-text" },
+          `Part ${fix(size, 3)} · Stock ${fix(stock, 3)} · Travel ${fix(travel, 2)} in`));
     }));
   }
 
@@ -257,8 +257,9 @@ export function createPartPanel(ctx) {
     const parts = [["fixture", s.fixture_height], ["stock", job.part.stock[2]], ["clearance", s.clearance_z]];
     if (longest) parts.push(["stickout", longest.stickout]);
 
-    return h("div", { class: `bar-row stack${bad ? " over" : ""}` },
-      h("span", { class: "bar-axis" }, "Height stack"),
+    return h("div", { class: "nested-block" },
+      h("p", { class: "block-label" }, "Height stack"),
+      h("div", { class: `bar-row stack${bad ? " over" : ""}` },
       h("div", { class: "bar", role: "img", "aria-label": `Height stack ${fix(total, 3)} of ${nose} inch` },
         parts.map(([name, v]) => h("span", { class: `seg seg-${name}`, style: `width:${pct(v)}`, title: `${name} ${fix(v, 3)} in` })),
         total > nose ? h("span", { class: "bar-limit", style: `left:${pct(nose)}` }) : null),
@@ -270,7 +271,7 @@ export function createPartPanel(ctx) {
           : total > nose
             ? `Already over ${nose} in (spindle nose to table) before any tool stickout.`
             : `Tool stickout is still to be added: ${fix(nose - total, 3)} in is left for it.`),
-        flagged.length ? h("span", null, `See findings: ${flagged.map(([code]) => code).join(", ")}`) : null));
+        flagged.length ? h("span", null, `See findings: ${flagged.map(([code]) => code).join(", ")}`) : null)));
   }
 
   function renderSummary(job) {
@@ -289,8 +290,8 @@ export function createPartPanel(ctx) {
           : null)
       : null;
     summary.append(
-      h("section", null,
-        h("h2", null, "Detected part"),
+      h("div", { class: "card" },
+        h("div", { class: "card-head" }, h("h2", { class: "card-title" }, "Detected part")),
         h("div", { class: "part-size-big" },
           h("span", { class: "size-in" }, `${fix(part.size[0], 3)} x ${fix(part.size[1], 3)} x ${fix(part.size[2], 3)} in`),
           h("span", { class: "size-mm" }, `${mm(part.size[0])} x ${mm(part.size[1])} x ${mm(part.size[2])} mm`)),
@@ -298,15 +299,15 @@ export function createPartPanel(ctx) {
         sizeBars(part),
         heightStack(job),
         h("p", { class: "hint" }, `The STEP file declares its units as ${part.source_units}. Values here are converted to inches.`)),
-      h("section", null,
-        h("h2", { id: "orientation-heading" }, "Best orientation"),
+      h("div", { class: "card" },
+        h("div", { class: "card-head" }, h("h2", { class: "card-title", id: "orientation-heading" }, "Best orientation")),
         advisor.el),
-      h("section", null,
-        h("h2", null, "Minimum stock"),
+      h("div", { class: "card" },
+        h("div", { class: "card-head" }, h("h2", { class: "card-title" }, "Minimum stock")),
         headroomNote,
         stockSlot),
-      h("section", null,
-        h("h2", null, "Preflight"),
+      h("div", { class: "card" },
+        h("div", { class: "card-head" }, h("h2", { class: "card-title" }, "Preflight")),
         findings.length
           ? h("ul", { class: "findings" }, findings.map((f) => findingItem(f, ctx)))
           : h("p", null, stateTag("ok", "No preflight findings"))),
@@ -318,15 +319,15 @@ export function createPartPanel(ctx) {
     const models = [...new Map(ran.filter((r) => r.tier !== "rules").map((r) => [`${r.tier} ${r.model || ""}`, r])).values()];
     const bytes = { in3: fix(part.volume, 3), cm3: fix(part.volume * 16.387064, 2) };
     extra.append(
-      h("section", null,
-        h("h2", null, "Review"),
+      h("div", { class: "card" },
+        h("h2", { class: "card-title" }, "Review"),
         h("p", { class: "review-by" }, models.length
           ? ["Models used for this review: ", models.map((r) => h("span", { class: "ran-on" }, tierBadge(r.tier), r.model ? h("span", { class: "mono" }, r.model) : null))]
           : ["No AI review ran. ", tierBadge("rules")]),
         job.review?.summary ? h("p", null, job.review.summary) : null,
         job.review?.unit_note ? h("p", null, job.review.unit_note) : null),
-      h("section", null,
-        h("h2", null, "STEP file"),
+      h("div", { class: "card" },
+        h("h2", { class: "card-title" }, "STEP file"),
         h("dl", { class: "meta" },
           [["File", part.filename], ["Source unit", part.source_units], ["Solids", part.solids],
             ["Volume", `${bytes.in3} in3 / ${bytes.cm3} cm3`],
