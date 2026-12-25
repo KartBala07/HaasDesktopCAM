@@ -248,12 +248,12 @@ class Simulator:
         # A slice against an older wall has that wall standing right beside it, so only points
         # with tall stock within two cells need the exact test.
         cell = self.grid.cell
-        around = np.arange(-2, 3)
-        i = np.clip((x / cell).astype(np.int64)[:, None, None] + around[None, None, :], 0, self.grid.nx - 1)
-        j = np.clip((y / cell).astype(np.int64)[:, None, None] + around[None, :, None], 0, self.grid.ny - 1)
+        around = np.arange(-2, 3, dtype=np.intp)
+        i = np.clip((x / cell).astype(np.intp)[:, None, None] + around[None, None, :], 0, self.grid.nx - 1)
+        j = np.clip((y / cell).astype(np.intp)[:, None, None] + around[None, :, None], 0, self.grid.ny - 1)
         near = self.heights[j, i].max(axis=(1, 2)) > z + limit
         if near.any():
-            count = int(near.sum())
+            count = int(near.sum(dtype=np.int64))
             self.probes.append(np.column_stack([x[near], y[near], z[near], np.full(count, index)]))
 
     def move(self, move: Move, cutter: Cutter) -> None:
@@ -430,6 +430,8 @@ def _covered_height(px, py, order, cutters, trees) -> np.ndarray:
     for number, (tree, indexes, data) in trees.items():
         cutter = cutters[number]
         point, member = tree.query(points, predicate="dwithin", distance=cutter.radius)
+        point = point.astype(np.intp, copy=False)
+        member = member.astype(np.intp, copy=False)
         earlier = indexes[member] < order[point]
         point, member = point[earlier], member[earlier]
         x0, y0, z0, x1, y1, z1 = data[member].T
@@ -466,13 +468,13 @@ def side_engagement(moves: list[Move], cutters: dict[int, Cutter], simulator: Si
     keys = np.round(probes[:, :3] / (0.0005, 0.0005, 0.01)).astype(np.int64)
     probes = probes[np.sort(np.unique(keys, axis=0, return_index=True)[1])]
     px, py, surface = probes[:, 0], probes[:, 1], probes[:, 2]
-    order = probes[:, 3].astype(np.int64)
+    order = probes[:, 3].astype(np.intp)
     caps = np.array([cutters[moves[i].tool].max_depth for i in order])
 
     cutting = [(i, m) for i, m in enumerate(moves) if m.kind != "rapid" and m.tool in cutters]
     trees = {}
     for number in {m.tool for _, m in cutting}:
-        indexes = np.array([i for i, m in cutting if m.tool == number])
+        indexes = np.array([i for i, m in cutting if m.tool == number], dtype=np.intp)
         data = np.array([moves[i][4:10] for i in indexes], dtype=float)
         ends = data[:, [0, 1, 3, 4]]
         still = np.hypot(ends[:, 2] - ends[:, 0], ends[:, 3] - ends[:, 1]) < 1e-9
@@ -552,7 +554,7 @@ def wall_check(moves: list[Move], cutters: dict[int, Cutter], outlines: Outlines
             continue
         zone = material.buffer(radius - LATERAL_TOLERANCE, quad_segs=32)
         shapely.prepare(zone)
-        indexes = np.array(members)
+        indexes = np.array(members, dtype=np.intp)
         hits = indexes[shapely.intersects(zone, geometry[indexes])]
         if len(hits) == 0:
             continue

@@ -35,8 +35,11 @@ class Grid:
 
 def _ranges(start: np.ndarray, count: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """For each k: (k, start[k] + 0 .. count[k]-1), flattened."""
-    owner = np.repeat(np.arange(len(count)), count)
-    offset = np.arange(int(count.sum())) - np.repeat(np.cumsum(count) - count, count)
+    start = np.asarray(start, dtype=np.intp)
+    count = np.asarray(count, dtype=np.intp)
+    owner = np.repeat(np.arange(len(count), dtype=np.intp), count)
+    offset = (np.arange(int(count.sum(dtype=np.int64)), dtype=np.intp)
+              - np.repeat(np.cumsum(count, dtype=np.intp) - count, count))
     return owner, start[owner] + offset
 
 
@@ -55,8 +58,8 @@ def rasterise(tris: np.ndarray, grid: Grid, dx: float = 0.0, dy: float = 0.0) ->
         return out.reshape(grid.ny, grid.nx)
     c = grid.cell
     x, y, z = tris[:, :, 0], tris[:, :, 1], tris[:, :, 2]
-    j0 = np.clip(np.ceil((y.min(1) - _EPS) / c - 0.5), 0, grid.ny).astype(np.int64)
-    j1 = np.clip(np.floor((y.max(1) + _EPS) / c - 0.5), -1, grid.ny - 1).astype(np.int64)
+    j0 = np.clip(np.ceil((y.min(1) - _EPS) / c - 0.5), 0, grid.ny).astype(np.intp)
+    j1 = np.clip(np.floor((y.max(1) + _EPS) / c - 0.5), -1, grid.ny - 1).astype(np.intp)
     owner, row = _ranges(j0, np.maximum(j1 - j0 + 1, 0))
     if len(owner) == 0:
         return out.reshape(grid.ny, grid.nx)
@@ -74,14 +77,14 @@ def rasterise(tris: np.ndarray, grid: Grid, dx: float = 0.0, dy: float = 0.0) ->
         x_high = np.where(valid, np.maximum(x_high, cross), x_high)
     found = x_high >= x_low
     owner, row, x_low, x_high = owner[found], row[found], x_low[found], x_high[found]
-    i0 = np.clip(np.ceil((x_low - _EPS) / c - 0.5), 0, grid.nx).astype(np.int64)
-    i1 = np.clip(np.floor((x_high + _EPS) / c - 0.5), -1, grid.nx - 1).astype(np.int64)
+    i0 = np.clip(np.ceil((x_low - _EPS) / c - 0.5), 0, grid.nx).astype(np.intp)
+    i1 = np.clip(np.floor((x_high + _EPS) / c - 0.5), -1, grid.nx - 1).astype(np.intp)
     count = np.maximum(i1 - i0 + 1, 0)
 
     gx = -normal[:, 0] / normal[:, 2]
     gy = -normal[:, 1] / normal[:, 2]
     z_low, z_high = z.min(1), z.max(1)
-    total = np.cumsum(count)
+    total = np.cumsum(count, dtype=np.int64)
     start = 0
     while start < len(count):
         base = total[start] - count[start]

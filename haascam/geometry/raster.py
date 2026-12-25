@@ -36,10 +36,10 @@ class HeightField:
             for cx in range(x0, x1 + 1):
                 for cy in range(y0, y1 + 1):
                     cells.setdefault(cx * self.n + cy, []).append(i)
-        self.cells = {key: np.array(value) for key, value in cells.items()}
+        self.cells = {key: np.array(value, dtype=np.intp) for key, value in cells.items()}
 
     def _cell(self, xy: np.ndarray) -> np.ndarray:
-        return np.clip(((xy - self.low) / self.size).astype(int), 0, self.n - 1)
+        return np.clip(((xy - self.low) / self.size).astype(np.intp), 0, self.n - 1)
 
     def _hits(self, points: np.ndarray, candidates: np.ndarray):
         """(z, hit) arrays of shape (points, candidates)."""

@@ -235,8 +235,8 @@ class _Stock:
             self.masks[r] = j[inside], i[inside], d2[inside]
         return self.masks[r]
     def _cells(self, xy: np.ndarray, dj: np.ndarray, di: np.ndarray):
-        iy = np.rint((xy[:, 1] - self.y0) / self.cell).astype(int)[:, None] + dj
-        ix = np.rint((xy[:, 0] - self.x0) / self.cell).astype(int)[:, None] + di
+        iy = np.rint((xy[:, 1] - self.y0) / self.cell).astype(np.intp)[:, None] + dj
+        ix = np.rint((xy[:, 0] - self.x0) / self.cell).astype(np.intp)[:, None] + di
         return np.clip(iy, 0, self.h.shape[0] - 1), np.clip(ix, 0, self.h.shape[1] - 1)
 
     def _ball(self, xy: np.ndarray, r: float):
@@ -364,7 +364,7 @@ def surface_finish(ctx: Ctx, path: Path, feature: Feature, tool: Tool, params: C
     cutter = ctx.cutter(r)
     everything = np.concatenate(strokes)
     final = np.maximum(cutter.tip(everything), floor)
-    ends = np.cumsum([len(x) for x in strokes])[:-1]
+    ends = np.cumsum([len(x) for x in strokes], dtype=np.intp)[:-1]
     downhill = []  # samples where the finishing pass goes down steeply into what it cuts
     for xy, z in zip(strokes, np.split(final, ends)):
         falls = np.diff(z) < -STEEP * np.hypot(*np.diff(xy, axis=0).T)

@@ -118,7 +118,7 @@ def _part_not_made(heights, surface, target, machinable, part, grid, findings) -
 
 def _region_labels(mask: np.ndarray) -> np.ndarray:
     """Grid of region ids for the True cells, -1 elsewhere."""
-    out = np.full(mask.shape, -1, dtype=np.int64)
+    out = np.full(mask.shape, -1, dtype=np.intp)
     row, start, end, labels = components(mask)
     for j, a, b, label in zip(row.tolist(), start.tolist(), end.tolist(), labels.tolist()):
         out[j, a:b] = label
@@ -168,14 +168,12 @@ def tabs(
         tangent = ahead - back
         tangent /= np.maximum(np.linalg.norm(tangent, axis=1), 1e-12)[:, None]
         normal = np.column_stack([tangent[:, 1], -tangent[:, 0]])
-        steps = np.arange(int(_RAY_LENGTH / cell)) * cell
+        steps = np.arange(int(_RAY_LENGTH / cell), dtype=float) * cell
         px = here[:, 0, None] + normal[:, 0, None] * steps
         py = here[:, 1, None] + normal[:, 1, None] * steps
-        i = np.floor(px / cell).astype(np.int64)
-        j = np.floor(py / cell).astype(np.int64)
         outside = (px < 0) | (py < 0) | (px >= stock_x) | (py >= stock_y)
-        i = np.clip(i, 0, grid.nx - 1)
-        j = np.clip(j, 0, grid.ny - 1)
+        i = np.clip(np.floor(px / cell), 0, grid.nx - 1).astype(np.intp)
+        j = np.clip(np.floor(py / cell), 0, grid.ny - 1).astype(np.intp)
         through = cut[j, i] & ~outside
         inside = silhouette[j, i] & ~outside
         inside[:, :2] = False
@@ -250,7 +248,7 @@ def components(solid: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray, n
             i = parent[i]
         return i
 
-    offsets = np.searchsorted(row, np.arange(solid.shape[0] + 1))
+    offsets = np.searchsorted(row, np.arange(solid.shape[0] + 1, dtype=np.intp))
     starts, ends = start.tolist(), end.tolist()
     for j in range(1, solid.shape[0]):
         a, a_end = int(offsets[j - 1]), int(offsets[j])
@@ -262,7 +260,7 @@ def components(solid: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray, n
                 a += 1
             else:
                 b += 1
-    labels = np.array([root(i) for i in range(len(row))], dtype=np.int64)
+    labels = np.array([root(i) for i in range(len(row))], dtype=np.intp)
     return row, start, end, labels
 
 
@@ -280,14 +278,14 @@ def loose_slugs(
     # cells that are finished part material, kept clear of walls by the lateral tolerance
     material = np.isfinite(floor)
     before = np.zeros((grid.ny, grid.nx + 1), dtype=np.int64)
-    np.cumsum(material, axis=1, out=before[:, 1:])
+    np.cumsum(material, axis=1, dtype=np.int64, out=before[:, 1:])
     is_part = before[row, end] > before[row, start]
     on_edge = (row == 0) | (row == grid.ny - 1) | (start == 0) | (end == grid.nx)
     held = set(labels[is_part | on_edge].tolist())
     slugs = []
     for label in set(labels.tolist()) - held:
         runs = labels == label
-        area = float((end[runs] - start[runs]).sum()) * grid.cell**2
+        area = float((end[runs] - start[runs]).sum(dtype=np.int64)) * grid.cell**2
         if area < SLUG_MIN_AREA:
             continue
         x_low, x_high = float(start[runs].min()) * grid.cell, float(end[runs].max()) * grid.cell

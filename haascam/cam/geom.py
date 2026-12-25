@@ -353,14 +353,14 @@ class DropCutter:
         self.tri = tri
         self.r = r
         self.cell = max(r, 0.05)
-        low = np.floor((tri[:, :, :2].min(axis=1) - r) / self.cell).astype(int)
-        high = np.floor((tri[:, :, :2].max(axis=1) + r) / self.cell).astype(int)
+        low = np.floor((tri[:, :, :2].min(axis=1) - r) / self.cell).astype(np.intp)
+        high = np.floor((tri[:, :, :2].max(axis=1) + r) / self.cell).astype(np.intp)
         bins: dict[tuple[int, int], list[int]] = {}
         for i, (a, b) in enumerate(zip(low.tolist(), high.tolist())):
             for cx in range(a[0], b[0] + 1):
                 for cy in range(a[1], b[1] + 1):
                     bins.setdefault((cx, cy), []).append(i)
-        self.bins = {k: np.array(v) for k, v in bins.items()}
+        self.bins = {k: np.array(v, dtype=np.intp) for k, v in bins.items()}
         self.known: dict[tuple[float, float], float] = {}
 
     def tip(self, xy: np.ndarray) -> np.ndarray:
@@ -374,7 +374,7 @@ class DropCutter:
 
     def _drop(self, xy: np.ndarray) -> np.ndarray:
         out = np.full(len(xy), -np.inf)
-        cells = np.floor(xy / self.cell).astype(int)
+        cells = np.floor(xy / self.cell).astype(np.intp)
         order: dict[tuple[int, int], list[int]] = {}
         for i, key in enumerate(map(tuple, cells.tolist())):
             order.setdefault(key, []).append(i)

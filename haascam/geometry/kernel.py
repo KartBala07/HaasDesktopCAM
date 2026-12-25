@@ -253,7 +253,7 @@ def _face_triangles(face, surface_kind: str):
         return np.empty((0, 3, 3)), np.empty((0, 3, 3))
     transform = location.Transformation()
     nodes = np.array([_xyz(mesh.Node(i).Transformed(transform)) for i in range(1, mesh.NbNodes() + 1)])
-    indices = np.array([mesh.Triangle(i).Get() for i in range(1, mesh.NbTriangles() + 1)]) - 1
+    indices = np.array([mesh.Triangle(i).Get() for i in range(1, mesh.NbTriangles() + 1)], dtype=np.intp) - 1
     if face.Orientation() == TopAbs_REVERSED:
         indices = indices[:, [0, 2, 1]]
     triangles = nodes[indices]
@@ -337,7 +337,7 @@ def tessellate(shape, deflection: float, angle: float) -> Tessellation:
     return Tessellation(
         np.concatenate(all_triangles),
         np.concatenate(all_normals),
-        np.concatenate(owners).astype(int),
+        np.concatenate(owners).astype(np.intp),
         faces,
         edges,
     )

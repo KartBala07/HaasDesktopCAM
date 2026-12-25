@@ -30,7 +30,8 @@ function detailText(body, fallback) {
 async function send(url, options) {
   let res;
   try {
-    res = await fetch(url, options);
+    const fetcher = globalThis.haascamFetch || fetch;
+    res = await fetcher(url, options);
   } catch {
     throw new ApiError("Cannot reach the server. Check that it is still running.", 0);
   }

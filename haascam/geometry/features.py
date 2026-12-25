@@ -184,7 +184,7 @@ class Recognizer:
         if not inside.any():
             return 0.0
         distance = shapely.distance(boundary, shapely.points(points[inside, :2]))
-        return float((distance < _ON_WALL).sum()) / len(points)
+        return float((distance < _ON_WALL).sum(dtype=np.int64)) / len(points)
 
     # Holes ----------------------------------------------------------------------------
 
@@ -416,9 +416,10 @@ class Recognizer:
             coords = np.asarray(ring.coords)
             start, delta = coords[:-1], np.diff(coords, axis=0)
             length = np.hypot(delta[:, 0], delta[:, 1])
-            pieces = np.maximum(1, np.ceil(length / 0.02).astype(int))
-            owner = np.repeat(np.arange(len(start)), pieces)
-            step = np.arange(len(owner)) - np.repeat(np.cumsum(pieces) - pieces, pieces)
+            pieces = np.maximum(1, np.ceil(length / 0.02).astype(np.intp))
+            owner = np.repeat(np.arange(len(start), dtype=np.intp), pieces)
+            step = (np.arange(len(owner), dtype=np.intp)
+                    - np.repeat(np.cumsum(pieces, dtype=np.intp) - pieces, pieces))
             points = start[owner] + ((step + 0.5) / pieces[owner])[:, None] * delta[owner]
             direction = delta[owner] / np.maximum(length[owner], 1e-12)[:, None]
             normals = np.stack([direction[:, 1], -direction[:, 0]], axis=1)

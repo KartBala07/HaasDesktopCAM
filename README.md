@@ -21,6 +21,24 @@ Then open http://127.0.0.1:8765. The server listens on this computer only and ha
 Jobs and the tool library are kept in `data/`. Sample parts are in `samples/`
 (`uv run python -m haascam.samples` rebuilds them). Tests: `uv run pytest`.
 
+## Web version
+
+The same app can run as a static website, with no server. The Python code runs inside the
+browser, so STEP files are never uploaded.
+
+- Rules only. It never calls Claude and never asks for a key.
+- Jobs and tool calibrations are saved in that browser. Clearing the site's data deletes them.
+- The first visit downloads about 44 MB. Large or curved parts take 2 to 3 times longer than
+  the desktop app.
+- G-code can differ slightly from the desktop app's, because a toolpath may start at another
+  point on the same curve. The same checks run on it. Calibrate, simulate and dry run it the same way.
+- Only one tab can use it at a time.
+
+```
+uv run python web/build.py   # makes site/
+uv run python web/check.py   # tests site/ in headless Chrome
+```
+
 ## Connect Claude (optional)
 
 ```

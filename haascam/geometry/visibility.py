@@ -38,9 +38,10 @@ def sample_faces(mesh: Tessellation, per_face: int = 800, min_spacing: float = 0
     area = np.linalg.norm(cross, axis=1) / 2
     face_area = np.bincount(mesh.face_of, weights=area, minlength=len(mesh.faces))
     spacing = np.maximum(min_spacing, np.sqrt(face_area / per_face))[mesh.face_of]
-    count = 1 + np.floor(area / spacing**2).astype(int)
-    owner = np.repeat(np.arange(len(triangles)), count)
-    step = np.arange(len(owner)) - np.repeat(np.cumsum(count) - count, count)
+    count = 1 + np.floor(area / spacing**2).astype(np.intp)
+    owner = np.repeat(np.arange(len(triangles), dtype=np.intp), count)
+    step = (np.arange(len(owner), dtype=np.intp)
+            - np.repeat(np.cumsum(count, dtype=np.intp) - count, count))
     u = np.where(step == 0, 1 / 3, (0.5 + 0.7548776662466927 * step) % 1.0)
     v = np.where(step == 0, 1 / 3, (0.5 + 0.5698402909980532 * step) % 1.0)
     fold = u + v > 1
