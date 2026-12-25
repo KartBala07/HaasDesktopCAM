@@ -23,6 +23,8 @@ export function createEmpty(ctx, root) {
   const cards = h("div", { class: "samples" });
 
   root.append(h("div", { class: "empty-inner" },
+    h("p", { class: "empty-lead" }, "Turn a STEP file into G-code for a Haas Desktop Mill."),
+    h("p", { class: "empty-intro muted" }, "Checks the part against the machine, plans the tools and cuts, and lists what to verify before cutting."),
     h("h2", null, "Open a part"),
     h("div", { class: "material-row" }, h("label", { for: "new-material" }, "Material"), material),
     drop, message,

@@ -132,7 +132,8 @@ button, select, input:not([type="checkbox"]):not([type="range"]):not([type="file
 input.mono { font-family: var(--mono); }
 input, select, textarea { min-width: 0; max-width: 100%; }
 input[type="checkbox"], input[type="range"] { accent-color: var(--accent); }
-input[type="checkbox"] { width: 15px; height: 15px; margin: 0; flex: none; }
+input[type="checkbox"] { width: 18px; height: 18px; margin: 0; flex: none; }
+input[type="range"] { min-height: 24px; }
 
 button { cursor: pointer; white-space: nowrap; }
 button:hover:not(:disabled) { border-color: var(--accent); background: var(--accent-soft); }
@@ -142,10 +143,14 @@ button.primary:hover:not(:disabled) { filter: brightness(1.12); }
 button.danger:not(:disabled) { color: var(--danger); }
 
 button.link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   border: 0;
   background: none;
   padding: 0;
-  min-height: 0;
+  min-width: 24px;
+  min-height: 24px;
   color: var(--accent);
   text-decoration: underline;
   text-underline-offset: 2px;
@@ -154,7 +159,7 @@ button.link:hover:not(:disabled) { background: none; }
 
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 [aria-invalid="true"] { border-color: var(--danger) !important; border-width: 2px !important; }
-summary { cursor: pointer; }
+summary { cursor: pointer; min-height: 24px; }
 
 /* ---------- safety state and tiers ---------- */
 
@@ -182,7 +187,7 @@ summary { cursor: pointer; }
   padding: 0 5px;
   border: 1px solid var(--accent);
   border-radius: var(--radius);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   line-height: 16px;
   white-space: nowrap;
@@ -312,7 +317,7 @@ summary { cursor: pointer; }
 .viewer-views button:last-child { border-radius: 0 var(--radius) var(--radius) 0; }
 .viewer-legend {
   position: absolute;
-  top: 8px;
+  top: 41px;
   right: 8px;
   padding: 4px 8px;
   background: var(--panel);
@@ -321,7 +326,7 @@ summary { cursor: pointer; }
   font-size: 12px;
 }
 .viewer-legend summary { font-weight: 600; }
-.viewer-legend label { display: flex; align-items: center; gap: 6px; padding: 1px 0; }
+.viewer-legend label { display: flex; align-items: center; gap: 6px; padding: 1px 0; min-height: 24px; }
 .swatch { width: 20px; height: 0; border-top: 2px solid; flex: none; }
 .swatch-rapid { border-color: var(--v-rapid); border-top-style: dashed; }
 .swatch-feed { border-color: var(--v-feed); }
@@ -351,6 +356,8 @@ summary { cursor: pointer; }
 
 .empty { flex: 1; overflow: auto; background: var(--panel); }
 .empty-inner { max-width: 860px; margin: 0 auto; padding: 24px 20px; }
+.empty-lead { font-weight: 600; margin-bottom: 4px; }
+.empty-intro { margin-bottom: 14px; }
 .material-row { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
 .dropzone {
   display: flex;
@@ -408,7 +415,7 @@ summary { cursor: pointer; }
 }
 .tool-list button[aria-current="true"] { background: var(--accent-soft); border-left-color: var(--accent); }
 .tool-list .slot { min-width: 28px; }
-.tool-flags { display: flex; gap: 8px; font-size: 11.5px; color: var(--muted); }
+.tool-flags { display: flex; gap: 8px; font-size: 12px; color: var(--muted); }
 .tool-flags .state { font-weight: 500; }
 .tool-editor { overflow: auto; padding: 8px 16px 24px; }
 .tool-status:not(:empty) { margin-bottom: 8px; }
@@ -431,4 +438,28 @@ summary { cursor: pointer; }
   .viewer { height: 48vh; min-height: 320px; flex: none; }
   .work { border-left: 0; border-top: 1px solid var(--rule); height: 80vh; min-height: 520px; }
   .dialog-body { grid-template-columns: 220px minmax(0, 1fr); }
+}
+
+@media (max-width: 599px) {
+  .topbar { gap: 6px 10px; }
+  .topbar-right { flex: 1 1 100%; flex-wrap: wrap; }
+  .job-switch { flex: 1 1 100%; order: 3; }
+  .job-switch select { width: 100%; max-width: none; }
+}
+
+@media (pointer: coarse), (max-width: 599px) {
+  button, select, input:not([type="checkbox"]):not([type="range"]):not([type="file"]),
+  input[type="range"], input[type="file"], textarea, summary, [role="tab"],
+  button.link, button.row-button, .tabs button { min-height: 44px; }
+  input, select, textarea { font-size: 16px; }
+  .viewer-legend { top: 58px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

@@ -68,6 +68,31 @@ def test_index_has_no_absolute_static_urls_and_build_inserts_files(build):
         build.build_index('<html><head><script type="importmap">{}</script></head><body></body></html>')
 
 
+def test_build_index_adds_link_preview_metadata(build):
+    template = (ROOT / "haascam" / "static" / "index.html").read_text(encoding="utf-8")
+    assert 'name="description"' not in template
+    assert "og:title" not in template
+    built = build.build_index(template)
+    for tag in (
+        '<meta name="description" content="Turn a STEP file into G-code for a Haas Desktop Mill. '
+        'Runs in your browser; files are not uploaded.">',
+        '<meta property="og:title" content="Haas Desktop Mill CAM">',
+        '<meta property="og:description" content="Turn a STEP file into G-code for a Haas Desktop Mill. '
+        'Runs in your browser; files are not uploaded.">',
+        '<meta property="og:type" content="website">',
+        '<meta property="og:url" content="https://kartbala07.github.io/HaasDesktopCAM/">',
+    ):
+        assert built.count(tag) == 1
+    assert built.index('<meta property="og:title"') < built.index(build.HEAD_END_MARKER)
+
+    missing_head = (
+        f"<html><head>{build.IMPORTMAP_MARKER}</script>"
+        f"<body>{build.HEADER_END_MARKER}</body></html>"
+    )
+    with pytest.raises(build.BuildError, match="</head>"):
+        build.build_index(missing_head)
+
+
 def test_lock_entries_are_pinned(build):
     lock = build.load_lock()
     files = lock["files"]

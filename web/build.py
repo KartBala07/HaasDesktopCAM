@@ -29,6 +29,13 @@ CACHE_DIR = WEB_DIR / ".cache"
 ZIP_DATE = (2026, 1, 1, 0, 0, 0)
 IMPORTMAP_MARKER = '<script type="importmap">'
 HEADER_END_MARKER = "</header>"
+HEAD_END_MARKER = "</head>"
+PAGE_TITLE = "Haas Desktop Mill CAM"
+PAGE_DESCRIPTION = (
+    "Turn a STEP file into G-code for a Haas Desktop Mill. "
+    "Runs in your browser; files are not uploaded."
+)
+PAGE_URL = "https://kartbala07.github.io/HaasDesktopCAM/"
 NOTICE_TEXT = (
     "Web version: runs in this browser, files are not uploaded. "
     "Rules only, no AI. Dry run every program before cutting."
@@ -157,7 +164,8 @@ def app_zip_bytes(root: Path = ROOT) -> bytes:
 
 
 def build_index(template: str) -> str:
-    """Put pages.css and bridge.js before the app module, and the notice under the header."""
+    """Put pages.css and bridge.js before the app module, the notice under the header,
+    and the link-preview metadata at the end of the head."""
     if template.count(IMPORTMAP_MARKER) != 1:
         raise BuildError(
             "haascam/static/index.html has no single importmap script tag to insert the web files before."
@@ -165,6 +173,10 @@ def build_index(template: str) -> str:
     if template.count(HEADER_END_MARKER) != 1:
         raise BuildError(
             "haascam/static/index.html has no single </header> to insert the web notice after."
+        )
+    if template.count(HEAD_END_MARKER) != 1:
+        raise BuildError(
+            "haascam/static/index.html has no single </head> to insert the link-preview metadata before."
         )
     inserted = template.replace(
         IMPORTMAP_MARKER,
@@ -177,6 +189,15 @@ def build_index(template: str) -> str:
         '<a href="notices.html">Notices</a></p>'
     )
     inserted = inserted.replace(HEADER_END_MARKER, f"{HEADER_END_MARKER}\n    {notice}", 1)
+    description = html.escape(PAGE_DESCRIPTION)
+    metadata = (
+        f'  <meta name="description" content="{description}">\n'
+        f'  <meta property="og:title" content="{html.escape(PAGE_TITLE)}">\n'
+        f'  <meta property="og:description" content="{description}">\n'
+        '  <meta property="og:type" content="website">\n'
+        f'  <meta property="og:url" content="{html.escape(PAGE_URL)}">\n'
+    )
+    inserted = inserted.replace(HEAD_END_MARKER, f"{metadata}{HEAD_END_MARKER}", 1)
     return inserted
 
 
